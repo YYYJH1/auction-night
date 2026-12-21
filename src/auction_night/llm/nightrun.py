@@ -71,6 +71,7 @@ from auction_night.llm.mock import MockModels, MockOptions
 from auction_night.llm.orchestrate import ModelRunner, NightSession, RunnerSettings
 from auction_night.llm.personas import PERSONAS
 from auction_night.llm.render import Persona, RenderSettings
+from auction_night.prompts import seat_templates_digest
 
 __all__ = [
     "CALLS_FILE",
@@ -203,6 +204,8 @@ def build_rig(
     session = NightSession.open(config, cassette, prices=prices, settings=runner_settings)
     live: dict[str, LlmClient] = {}
     if recording:
+        if render_settings is not None and render_settings.memory != config.night.memory:
+            session.prompt_hash = seat_templates_digest(config.night.lang, render_settings.memory)
         live = dict(
             clients
             if clients is not None

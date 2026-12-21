@@ -1,6 +1,8 @@
 """tools/check_leaderboard.py rebuilds the committed boards from the logs and catches any change."""
 
+import json
 import re
+import shutil
 import subprocess
 import sys
 from collections.abc import Callable
@@ -20,7 +22,7 @@ import check_leaderboard
 from auction_night import season
 from auction_night.cli import app
 from auction_night.contracts import dumps_events, loads_events
-from auction_night.contracts.events import NightEndEvent
+from auction_night.contracts.events import DealPrivateEvent, NightEndEvent
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "tools" / "check_leaderboard.py"
@@ -120,6 +122,43 @@ def test_each_season_is_checked(tmp_path: Path, capsys: pytest.CaptureFixture[st
     assert "s2: leaderboard.json differs from the logs" in out.err
 
 
+@pytest.mark.parametrize(
+    "problem", ["missing file", "different scores", "incomplete deal", "different seed"]
+)
+def test_the_indexed_season_checks_its_published_files(
+    problem: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = tmp_path / "seasons"
+    shutil.copytree(REPO / "seasons", root)
+    assert run_check(root) == 0
+    assert "all indexed replays match" in capsys.readouterr().out
+    target = root / "s1/s1-d01-r0/replay.json"
+    if problem == "missing file":
+        target.unlink()
+        expected = "missing s1-d01-r0/replay.json"
+    elif problem == "different scores":
+        data = json.loads(target.read_bytes())
+        data["scores"][0]["surplus"] += 1
+        data["scores"][0]["total"] += 1
+        target.write_text(json.dumps(data), encoding="utf-8")
+        expected = "s1-d01-r0: replay scores differ from events.jsonl"
+    elif problem == "incomplete deal":
+        log = target.with_name("events.jsonl")
+        events = loads_events(log.read_text(encoding="utf-8"))
+        i, card = next((i, e) for i, e in enumerate(events) if isinstance(e, DealPrivateEvent))
+        events[i] = card.model_copy(update={"data": card.data.model_copy(update={"values": {}})})
+        log.write_text(dumps_events(events), encoding="utf-8")
+        expected = "s1-d01-r0: events.jsonl lacks the full recorded deal"
+    else:
+        path = root / "s1/seeds.json"
+        seeds = json.loads(path.read_bytes())
+        seeds["decks"][0]["seed"] = "0" * 64
+        path.write_text(json.dumps(seeds), encoding="utf-8")
+        expected = "the revealed seed does not open"
+    assert run_check(root) == 1
+    assert expected in capsys.readouterr().err
+
+
 # ----------------------------------------------------------------------------- tampering
 
 
@@ -132,8 +171,8 @@ def drop_night(root: Path) -> None:
 
 def add_night(root: Path) -> None:
     seats = specs(0, lambda model: 1)
-    spec = {"id": "syn", "format": "rotation", "deck": "d3", "rotation": 5}
-    write_night(root / "syn-d3-r5", "syn-d3-r5", seats, season=spec)
+    spec = {"id": "syn", "format": "rotation", "deck": "d4", "rotation": 0}
+    write_night(root / "syn-d4-r0", "syn-d4-r0", seats, season=spec)
 
 
 def edit_board(root: Path) -> None:

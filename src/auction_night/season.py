@@ -23,7 +23,8 @@ Only a night whose ``night_end`` says ``completed`` counts, and only if nobody s
 and the night was played in plain mode (``night_start`` says which). The status is read from
 ``night_end`` and never inferred from the actions. Every other night is left out and listed with
 its reason (``budget_aborted``, ``human``, ``variety``, ``no_night_end``). The lineup must be the
-same on every night that counts, and so must the season and its format.
+same on every night that counts, and so must the season and its format. On each rotation deck, the
+models must move through the model seats in the order used by ``seeds plan`` and the bots stay put.
 
 The board
 ---------
@@ -121,6 +122,7 @@ from auction_night.contracts.events import (
     parse_event,
     validate_log,
 )
+from auction_night.engine.deal import recorded_deal_hash
 from auction_night.engine.rng import Stream
 
 __all__ = [
@@ -225,6 +227,7 @@ class NightRecord:
     players: int
     seats: tuple[SeatRecord, ...]
     variety: bool = False
+    deal_hash: str | None = None
 
     @property
     def exclusion(self) -> str | None:
@@ -446,7 +449,7 @@ def read_night(directory: Path, columns: Sequence[ReferenceColumn] = ()) -> Nigh
         return record
     assert ends
     seats = _seat_records(directory, events, start, ends[0], config, columns)
-    return replace(record, seats=seats)
+    return replace(record, seats=seats, deal_hash=recorded_deal_hash(events))
 
 
 def _seat_records(
@@ -614,6 +617,24 @@ def _agree(what: str, nights: Sequence[NightRecord], values: Sequence[Any]) -> A
     return distinct[0] if distinct else None
 
 
+def _rotation_layout(night: NightRecord) -> dict[int, str]:
+    """Recover the rotation-zero seating chart from an observed night."""
+    rotation = night.rotation
+    assert rotation is not None
+    if not 0 <= rotation < night.players:
+        raise SeasonError(
+            f"night {night.night!r} has rotation {rotation} for {night.players} model seats"
+        )
+    models = sorted(
+        (seat for seat in night.seats if seat.kind == "model"), key=lambda seat: seat.seat
+    )
+    players = [seat.entry for seat in models]
+    unrotated = players[-rotation:] + players[:-rotation]
+    layout = {seat.seat: seat.entry for seat in night.seats if seat.kind == "bot"}
+    layout.update((seat.seat, entry) for seat, entry in zip(models, unrotated, strict=True))
+    return layout
+
+
 def _units(
     counted: Sequence[NightRecord], season_format: Format
 ) -> tuple[list[tuple[str, list[NightRecord]]], list[dict[str, Any]]]:
@@ -638,11 +659,30 @@ def _units(
         rotations = [n.rotation for n in members]
         if len(set(rotations)) != len(rotations):
             raise SeasonError(f"deck {deck!r} has two nights with the same rotation index")
-        complete = sorted(r or 0 for r in rotations) == list(range(members[0].players))
+        first = members[0]
+        layout = _rotation_layout(first)
+        with_deal = [night for night in members if night.deal_hash is not None]
+        if with_deal:
+            reference = with_deal[0]
+            for member in with_deal[1:]:
+                if member.deal_hash != reference.deal_hash:
+                    raise SeasonError(
+                        f"deck {deck!r} has different recorded deals in {reference.night!r} "
+                        f"and {member.night!r}"
+                    )
+        for member in members[1:]:
+            if _rotation_layout(member) != layout:
+                raise SeasonError(
+                    f"night {member.night!r} does not match rotation {member.rotation} of deck "
+                    f"{deck!r} with {first.night!r} as the reference"
+                )
+        missing = sorted(set(range(first.players)) - set(rotations))
+        complete = not missing
         units.append((deck, members))
-        decks.append(
-            {"deck": deck, "nights": len(members), "rotations": rotations, "complete": complete}
-        )
+        facts = {"deck": deck, "nights": len(members), "rotations": rotations, "complete": complete}
+        if missing:
+            facts["missing_rotations"] = missing
+        decks.append(facts)
     return units, decks
 
 

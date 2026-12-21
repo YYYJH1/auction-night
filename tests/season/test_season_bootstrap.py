@@ -132,7 +132,13 @@ def test_unequal_decks_are_weighed_by_their_nights(tmp_path: Path) -> None:
     board = season.leaderboard_for([root])
     assert board["season"]["decks"] == [
         {"deck": "d1", "nights": 3, "rotations": [0, 1, 2], "complete": True},
-        {"deck": "d2", "nights": 2, "rotations": [0, 1], "complete": False},
+        {
+            "deck": "d2",
+            "nights": 2,
+            "rotations": [0, 1],
+            "complete": False,
+            "missing_rotations": [2],
+        },
     ]
     honest = next(e for e in board["entries"] if e["entry"] == HONEST)
     assert honest["mean_milli"] == round(1000 * Fraction(30 - 20, 5))

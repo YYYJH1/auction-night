@@ -50,6 +50,54 @@ test('?replay= fetches one file from the same site and starts the night at lot 1
     assert.ok(page.el('stage').textContent.includes('只在雨天变甜的蜂蜜'));
   }));
 
+for (const failure of [false, true]) {
+  test(`an earlier network ${failure ? 'error' : 'reply'} cannot replace a newer file selection`, async () => {
+    const pending = Promise.withResolvers();
+    const selected = JSON.stringify({ ...JSON.parse(sealedText), night: { ...JSON.parse(sealedText).night, id: 'opened-file' } });
+    await withPage(loaded({ fetchImpl: () => pending.promise }), async (page) => {
+      await page.chooseFile(file(selected));
+      assert.equal(page.hash, lotHash(1, 'opened-file'));
+      if (failure) pending.reject(new Error('offline'));
+      else pending.resolve({ ok: true, text: async () => sealedText });
+      await page.flush();
+      assert.equal(page.hash, lotHash(1, 'opened-file'));
+      assert.equal(page.el('panel').hidden, true);
+    });
+  });
+}
+
+test('a slow local file cannot replace a file chosen after it', async () => {
+  const pending = Promise.withResolvers();
+  const first = { size: 10, text: () => pending.promise };
+  await withPage({}, async (page) => {
+    await page.chooseFile(first);
+    await page.chooseFile(file(sealedText));
+    pending.resolve('not JSON');
+    await page.flush();
+    assert.equal(page.hash, lotHash(1));
+    assert.equal(page.el('panel').hidden, true);
+  });
+});
+
+test('opening a local file removes the previous remote source from the reload address', async () => {
+  const local = JSON.parse(sealedText);
+  local.night.id = 'opened-file';
+  let url;
+  await withPage(loaded({ search: '?replay=sealed_four_lots.json&lang=en' }), async (page) => {
+    const before = page.href;
+    await page.chooseFile(file('invalid JSON'));
+    assert.equal(page.href, before);
+    await page.chooseFile(file(JSON.stringify(local)));
+    url = new URL(page.href);
+    assert.equal(url.search, '?lang=en');
+    assert.equal(url.hash, lotHash(1, 'opened-file'));
+  });
+  await withPage({ search: url.search, hash: url.hash }, async (page) => {
+    assert.equal(page.requests.length, 0);
+    assert.ok(page.text('panel').includes(STR.welcome.pick));
+  });
+});
+
 test('a deep link opens that lot, and a link for another night still opens its lot with a notice', async () => {
   await withPage(loaded({ hash: lotHash(3) }), async (page) => {
     assert.equal(page.currentLot(), '3');

@@ -6,6 +6,8 @@ from pathlib import Path
 import pytest
 from season_support import (
     SeatSpec,
+    play_real_night,
+    real_config,
     specs,
     write_calls,
     write_night,
@@ -72,6 +74,34 @@ def test_two_nights_of_a_deck_cannot_share_a_rotation(tmp_path: Path) -> None:
     for name in ("a", "b"):
         one_night(tmp_path, name, {"id": "s", "format": "rotation", "deck": "d1", "rotation": 0})
     with pytest.raises(season.SeasonError, match="deck 'd1' has two nights with the same rotation"):
+        season.leaderboard_for([tmp_path])
+
+
+def test_rotation_numbers_do_not_make_a_fixed_seating_chart_complete(tmp_path: Path) -> None:
+    for number in range(3):
+        one_night(
+            tmp_path,
+            f"r{number}",
+            {"id": "s", "format": "rotation", "deck": "d1", "rotation": number},
+        )
+    with pytest.raises(
+        season.SeasonError, match="night 'r1' does not match rotation 1 of deck 'd1'"
+    ):
+        season.leaderboard_for([tmp_path])
+
+
+def test_rotation_index_must_fit_the_number_of_model_seats(tmp_path: Path) -> None:
+    one_night(tmp_path, "r3", {"id": "s", "format": "rotation", "deck": "d1", "rotation": 3})
+    with pytest.raises(season.SeasonError, match="night 'r3' has rotation 3 for 3 model seats"):
+        season.leaderboard_for([tmp_path])
+
+
+def test_rotated_seats_of_the_same_deck_must_have_the_same_draw(tmp_path: Path) -> None:
+    for rotation in (0, 1):
+        play_real_night(
+            tmp_path / f"r{rotation}", real_config("d1", rotation, deck_seed=f"draw-{rotation}")
+        )
+    with pytest.raises(season.SeasonError, match="deck 'd1' has different recorded deals"):
         season.leaderboard_for([tmp_path])
 
 

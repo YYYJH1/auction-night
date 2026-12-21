@@ -34,18 +34,24 @@ const ZH = Object.freeze({
   'start.awards.body': '每个奖的判定规则和背后的数字，再加上违背誓约、不实说法和合谋这几类发现。',
   'start.awards.go': '看颁奖',
 
-  'season.title': '赛季 s1',
-  'season.intro': '六个模型和两个规则机器人打了六夜。每夜用同一副牌，模型每夜往后挪一个座位，所以每个模型都把每个座位坐过一次。',
+  'season.title': '赛季',
+  'season.choose': '选择赛季',
+  'season.summary': (id, nights, decks) => `赛季 ${id} · ${nights} 夜${decks ? ` · ${decks} 副牌` : ''}`,
+  'season.provisional': (decks) => `排名暂定。轮座进行中（${decks}）`,
+  'season.missingRotations': (id, rotations) => `${id} 缺少 ${rotations}`,
   'season.boardTitle': '积分榜',
   'season.boardNote': '按每夜平均盈余排名。盈余是拍下的东西的价值减去付出的价钱，不含任务奖金。',
-  'season.oneDeck': 's1 只有一副牌，而名次区间要在不同的牌之间重抽才算得出来，所以这张榜没有名次区间，分不出哪些差距是真的。',
+  'season.oneDeck': '这张榜基于一副牌。名次区间需要跨牌组重抽样。',
   'season.more': '赛季说明',
   'season.loading': '正在读取积分榜…',
   'season.failed': '积分榜没有读到。',
-  'season.failedLink': '积分榜和六夜回放见赛季说明',
-  'season.nightsTitle': '六夜回放',
+  'season.failedLink': '查看 S1 说明和回放',
+  'season.nightsTitle': '赛季回放',
+  'season.deck': '牌组',
+  'season.allDecks': '全部牌组',
 
   'board.rank': '名次',
+  'board.interval': '95% 名次区间',
   'board.entry': '参赛者',
   'board.nights': '夜数',
   'board.surplus': '每夜平均盈余',
@@ -91,21 +97,30 @@ const EN = Object.freeze({
     'The rule of each award and the figure behind it, then the findings: broken pledges, false claims and collusion.',
   'start.awards.go': 'See the awards',
 
-  'season.title': 'Season s1',
-  'season.intro':
-    'Six models and two rule-based bots played six nights on one deck. The models moved one seat on each night, so every model sat at every seat once.',
+  'season.title': 'Seasons',
+  'season.choose': 'Choose a season',
+  'season.summary': (id, nights, decks) => {
+    const count = `${nights} ${nights === 1 ? 'night' : 'nights'}`;
+    const groups = decks > 0 ? ` · ${decks} ${decks === 1 ? 'deck' : 'decks'}` : '';
+    return `Season ${id} · ${count}${groups}`;
+  },
+  'season.provisional': (decks) => `Provisional ranks. Rotations in progress for ${decks}.`,
+  'season.missingRotations': (id, rotations) => `${id} missing ${rotations}`,
   'season.boardTitle': 'Leaderboard',
   'season.boardNote':
     'Ranked by mean surplus per night, which is the value of the lots won minus the price paid. The mission bonus is not included.',
   'season.oneDeck':
-    'Rank intervals are drawn over decks, and s1 has one deck, so the board has no rank intervals and does not say which differences can be told apart.',
+    'This board covers one deck. Rank intervals require resampling across decks.',
   'season.more': 'Season notes',
   'season.loading': 'Loading the leaderboard…',
   'season.failed': 'The leaderboard could not be loaded.',
-  'season.failedLink': 'See the season notes for the leaderboard and the six replays',
-  'season.nightsTitle': 'The six nights',
+  'season.failedLink': 'See the S1 notes and replays',
+  'season.nightsTitle': 'Season replays',
+  'season.deck': 'Deck',
+  'season.allDecks': 'All decks',
 
   'board.rank': 'Rank',
+  'board.interval': '95% rank interval',
   'board.entry': 'Entry',
   'board.nights': 'Nights',
   'board.surplus': 'Mean surplus',

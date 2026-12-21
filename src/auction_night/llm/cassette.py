@@ -22,6 +22,7 @@ this order:
 ``usage``            input, output, cache read, cache write and reasoning tokens
 ``cost_microusd``    the cost of the attempt at the prices in force when it was recorded
 ``latency_ms``, ``started_at``, ``finished_at``  timing, which no event ever depends on
+``prompt_hash``      the bidder templates in force, when recorded
 
 Recording and replaying
 -----------------------
@@ -62,6 +63,7 @@ MAX_ATTEMPTS: Final = 10
 _TRANSPORT_FIELDS: Final = ("extra_headers", "extra_query")
 _NIGHT_ID: Final = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _PHASE_NAME: Final = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
+_SHA256: Final = re.compile(r"sha256:[a-f0-9]{64}")
 _PHASE_RANK: Final = {name: index for index, name in enumerate(PHASES)}
 
 
@@ -211,16 +213,19 @@ class CassetteEntry:
     latency_ms: int | None = None
     started_at: str = ""
     finished_at: str = ""
+    prompt_hash: str | None = None
 
     def __post_init__(self) -> None:
         if self.outcome not in OUTCOMES:
             raise ValueError(f"unknown outcome {self.outcome!r}")
         if not self.request_hash.startswith("sha256:"):
             raise ValueError("request_hash must be a sha256: digest")
+        if self.prompt_hash is not None and not _SHA256.fullmatch(self.prompt_hash):
+            raise ValueError("prompt_hash must be a sha256: digest")
 
     def to_dict(self) -> dict[str, Any]:
         """The line as a dict, with the fields in file order."""
-        return {
+        data = {
             "v": SCHEMA_VERSION,
             "key": self.key.as_dict(),
             "role": self.role,
@@ -242,6 +247,9 @@ class CassetteEntry:
             "started_at": self.started_at,
             "finished_at": self.finished_at,
         }
+        if self.prompt_hash is not None:
+            data["prompt_hash"] = self.prompt_hash
+        return data
 
     def to_line(self, scrubber: Scrubber | None = None) -> str:
         """The JSON line (no newline), with every string scrubbed once more."""
@@ -304,6 +312,7 @@ class CassetteEntry:
                 latency_ms=latency,
                 started_at=str(data.get("started_at") or ""),
                 finished_at=str(data.get("finished_at") or ""),
+                prompt_hash=text("prompt_hash") if data.get("prompt_hash") is not None else None,
             )
         except ValueError as exc:
             raise CassetteFormatError(str(exc)) from None

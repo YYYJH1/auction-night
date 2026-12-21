@@ -107,6 +107,7 @@ from auction_night.llm.client import (
 from auction_night.llm.counters import CounterBook, repair_data
 from auction_night.llm.parse import ParseContext, ParseResult, RawReply, parse_reply
 from auction_night.llm.request import BuiltRequest, request_hash
+from auction_night.prompts import seat_templates_digest
 
 MAX_ECHO_CHARS: Final = 2000
 
@@ -323,6 +324,7 @@ class NightSession:
     settings: RunnerSettings
     endpoints: Mapping[str, EndpointConfig]
     counters: CounterBook = field(default_factory=CounterBook)
+    prompt_hash: str | None = None
 
     @property
     def replaying(self) -> bool:
@@ -358,6 +360,9 @@ class NightSession:
             ledger=ledger,
             settings=settings or RunnerSettings.from_limits(limits),
             endpoints=dict(config.endpoints),
+            prompt_hash=(
+                seat_templates_digest(config.night.lang, config.night.memory) if recording else None
+            ),
         )
 
 
@@ -800,6 +805,7 @@ class ModelRunner:
             latency_ms=reply.latency_ms if reply else None,
             started_at=attempt.started_at,
             finished_at=attempt.finished_at,
+            prompt_hash=session.prompt_hash,
         )
 
     # ------------------------------------------------------------------------ attempts

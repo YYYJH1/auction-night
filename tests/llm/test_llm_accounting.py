@@ -38,9 +38,10 @@ from auction_night.llm.accounting import (
     exact_cost_microusd,
     format_estimate,
 )
-from auction_night.llm.cassette import CallKey, Cassette
+from auction_night.llm.cassette import CallKey, Cassette, CassetteEntry
 from auction_night.llm.client import Usage
 from auction_night.llm.orchestrate import ModelRunner, NightSession, RunnerSettings
+from auction_night.prompts import seat_templates_digest
 
 FAST = RunnerSettings(timeout_s=5.0, backoff_base_s=0.0, backoff_cap_s=0.0, wall_clock_slack_s=0.5)
 cli = CliRunner()
@@ -61,6 +62,83 @@ def price(
 
 HAIKU = price(0.10, 0.50, 0.01)
 M = 1_000_000
+
+
+def test_history_keeps_memory_modes_apart_and_counts_metered_retries(tmp_path: Path) -> None:
+    configs = REPO / "configs"
+    off_file = configs / "night_local.yaml"
+    memory_file = configs / "night_local_memory.yaml"
+    off, memory = load_config(off_file), load_config(memory_file)
+
+    def write_history(
+        path: Path,
+        source: Path,
+        attempts: list[tuple[int, int, int | None]],
+        *,
+        use_old_prompt: bool = False,
+    ) -> None:
+        path.mkdir()
+        (path / "config.yaml").write_bytes(source.read_bytes())
+        night = load_config(source).night
+        prompt_hash = (
+            "sha256:" + "0" * 64
+            if use_old_prompt
+            else seat_templates_digest(night.lang, night.memory)
+        )
+        cassette = Cassette.record(path / "calls.jsonl")
+        cassette.commit(
+            CassetteEntry(
+                key=CallKey(off.night.id, 1, "talk", step, 1, attempt),
+                role="seat:1",
+                kind="openai_compatible",
+                model="qwen3-4b",
+                request_hash="sha256:" + "a" * 64,
+                request={"max_tokens": 2048},
+                outcome="ok",
+                usage=None if tokens is None else Usage(output_tokens=tokens).as_dict(),
+                prompt_hash=prompt_hash,
+            )
+            for step, attempt, tokens in attempts
+        )
+
+    plain_dir = tmp_path / "plain"
+    memory_dir = tmp_path / "memory"
+    write_history(plain_dir, off_file, [(1, 1, 10)])
+    write_history(
+        memory_dir,
+        memory_file,
+        [(1, 1, 15), (1, 2, 10), (2, 1, 50), (3, 1, 1000), (3, 2, None)],
+    )
+    write_history(tmp_path / "old-prompts", memory_file, [(1, 1, 1500)], use_old_prompt=True)
+
+    history = [tmp_path, memory_dir]
+    plain = estimate_night(off, PriceTable(), history=history)
+    recalled = estimate_night(memory, PriceTable(), history=history)
+    key = ("qwen3-4b", "openai_compatible", "talk")
+    assert plain.history_samples == {key: 1}
+    assert recalled.history_samples == {key: 2}
+    assert recalled.seats[0].low.output - plain.seats[0].low.output == 15 * memory.night.n_lots
+    assert recalled.seats[0].high.output - plain.seats[0].high.output == 40 * memory.night.n_lots
+
+    result = cli.invoke(app, ["estimate", "-c", str(memory_file), "--history", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    assert "Seat memory: plan_pledges" in result.output
+    assert "talk: 2 actions" in result.output
+    assert "Phases without matching samples" in result.output
+
+    unmatched = estimate_night(memory, PriceTable(), history=[plain_dir])
+    assert not unmatched.history_samples
+    assert unmatched.seats == estimate_night(memory, PriceTable()).seats
+    assert "No recorded seat usage matches" in format_estimate(unmatched)
+
+    changed = memory.model_dump()
+    for seat in changed["seats"]:
+        if seat["kind"] == "llm":
+            seat["max_tokens"] = 64
+    limited = NightConfig.model_validate(changed)
+    fallback = estimate_night(limited, PriceTable(), history=[memory_dir])
+    assert not fallback.history_samples
+    assert fallback.seats == estimate_night(limited, PriceTable()).seats
 
 
 # ==================================================================== the price list

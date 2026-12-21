@@ -1,0 +1,5 @@
+{
+  "schema": "auction-night/season-index@1",
+  "default": "s1",
+  "seasons": ["s1"]
+}

@@ -85,7 +85,7 @@ test('the choice of an earlier visit wins over the browser, and a stored value t
 
 test('a language button changes every text and the leaderboard, keeps the choice, and loads nothing again', async () => {
   await withHome(opened({ languages: ['en-US'] }), async (page) => {
-    assert.equal(page.fetches.length, 1);
+    assert.equal(page.fetches.length, 2);
     page.click('zh');
     expectLanguage(page, 'zh');
     expectSeason(page, 'zh');
@@ -97,7 +97,7 @@ test('a language button changes every text and the leaderboard, keeps the choice
     expectSeason(page, 'en');
     assert.deepEqual(page.writes, [[KEY, 'zh'], [KEY, 'en']]);
     assert.equal(page.kept.get(KEY), 'en');
-    assert.equal(page.fetches.length, 1, 'the leaderboard is not asked for again');
+    assert.equal(page.fetches.length, 2, 'neither file is asked for again');
     await page.flush();
     expectLanguage(page, 'en');
   });
@@ -134,7 +134,7 @@ test('a storage that fails to read, to write, or to be touched at all does not s
       expectSeason(page, 'en');
       page.click('zh');
       expectLanguage(page, 'zh');
-      assert.equal(page.fetches.length, 1, storage);
+      assert.equal(page.fetches.length, 2, storage);
     });
   }
 });
@@ -195,9 +195,73 @@ test('the six cards open the six replays, and each replay is a file that exists 
   });
 });
 
-test('the leaderboard is asked for once, from this site, with no credentials and no referrer', async () => {
+test('the index and selected leaderboard are fetched without credentials or a referrer', async () => {
   await withHome(opened(), async (page) => {
-    assert.deepEqual(page.fetches, [['seasons/s1/leaderboard.json', { credentials: 'omit', cache: 'no-cache', referrerPolicy: 'no-referrer' }]]);
+    const options = { credentials: 'omit', cache: 'no-cache', referrerPolicy: 'no-referrer' };
+    assert.deepEqual(page.fetches, [['seasons/index.json', options], ['seasons/s1/leaderboard.json', options]]);
+  });
+});
+
+test('a season of 66 nights can be selected and filtered by deck, with its rank intervals', async () => {
+  const next = structuredClone(RAW);
+  next.season.id = 's2';
+  next.entries[0].rank_low = 1;
+  next.entries[0].rank_high = 3;
+  next.entries[0].abstain_rate_milli = null;
+  next.nights = Array.from({ length: 66 }, (_, i) => {
+    const deck = `d${String(1 + Math.floor(i / 6)).padStart(2, '0')}`;
+    return { night: `s2-${deck}-r${i % 6}`, deck, rotation: i % 6 };
+  });
+  const indexImpl = answer.json({ schema: 'auction-night/season-index@1', default: 's1', seasons: ['s1', 's2'] });
+  const fetchImpl = async (url) => answer.json(url.includes('/s2/') ? next : RAW)();
+  await withHome({ indexImpl, fetchImpl }, async (page) => {
+    assert.equal(page.el('season-filter').hidden, false);
+    assert.equal(page.el('deck-filter').hidden, true);
+    page.select('select-season', 's2');
+    await page.flush();
+    assert.match(page.el('season-summary').textContent, /s2.*66 nights.*11 decks/);
+    assert.equal(page.el('deck-filter').hidden, false);
+    assert.equal(page.el('select-deck').value, 'd01');
+    assert.equal(page.all('a.night').length, 6);
+    assert.ok(page.el('board').textContent.includes(STR.en['board.interval']));
+    assert.deepEqual(page.rows()[0].slice(-2), ['—', '1–3']);
+    page.select('select-deck', 'd11');
+    assert.equal(page.all('a.night')[0].getAttribute('href'), 'viewer/index.html?replay=../seasons/s2/s2-d11-r0/replay.json');
+    page.click('zh');
+    assert.equal(page.el('select-deck').value, 'd11');
+    assert.equal(page.all('a.night').length, 6);
+    page.select('select-deck', '');
+    assert.equal(page.all('a.night').length, 66);
+    assert.equal(page.fetches.length, 3);
+  });
+});
+
+test('switching seasons ignores the leaderboard that was requested earlier', async () => {
+  const first = Promise.withResolvers();
+  const indexImpl = answer.json({ schema: 'auction-night/season-index@1', default: 's1', seasons: ['s1', 's2'] });
+  const fetchImpl = (url) => url.includes('/s1/') ? first.promise : answer.json({ ...RAW, season: { ...RAW.season, id: 's2' } })();
+  await withHome({ indexImpl, fetchImpl }, async (page) => {
+    page.select('select-season', 's2');
+    await page.flush();
+    first.resolve(await answer.json(RAW)());
+    await page.flush();
+    assert.equal(page.el('select-season').value, 's2');
+    assert.match(page.el('season-summary').textContent, /Season s2/);
+  });
+});
+
+test('an unfinished deck marks the ranks as provisional and names its missing rotations', async () => {
+  const partial = structuredClone(RAW);
+  partial.nights.pop();
+  partial.season.decks[0] = {
+    deck: 'd01', nights: 5, rotations: [0, 1, 2, 3, 4], complete: false, missing_rotations: [5],
+  };
+  await withHome(opened({ fetchImpl: answer.json(partial) }), async (page) => {
+    assert.equal(page.all('a.night').length, 5);
+    assert.equal(page.el('rotation-progress').hidden, false);
+    assert.match(page.el('rotation-progress').textContent, /Provisional ranks.*d01 missing r5/);
+    page.click('zh');
+    assert.match(page.el('rotation-progress').textContent, /排名暂定.*d01 缺少 r5/);
   });
 });
 
@@ -248,7 +312,7 @@ for (const [what, fetchImpl] of FAILURES) {
         // The rest of the page does not depend on the file, so it is all there.
         expectLanguage(page, lang);
         for (const el of page.all('[data-i18n]')) assert.ok(el.textContent.length > 0, el.getAttribute('data-i18n'));
-        assert.equal(page.fetches.length, 1, 'it does not try again');
+        assert.equal(page.fetches.length, 2, 'it does not try again');
         // Pressing the other language redraws the line in that language, with the link of that language.
         const other = lang === 'zh' ? 'en' : 'zh';
         page.click(other);

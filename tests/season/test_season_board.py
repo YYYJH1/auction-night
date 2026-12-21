@@ -191,6 +191,7 @@ def test_a_deck_that_loses_a_night_is_flagged_not_dropped(
         "nights": 3,
         "rotations": [0, 1, 2],
         "complete": False,
+        "missing_rotations": [3],
     }
     assert (board["season"]["nights"], board["season"]["units"]) == (7, 2)
     text = season.leaderboard_text(board)

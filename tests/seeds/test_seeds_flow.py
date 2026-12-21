@@ -69,18 +69,19 @@ def test_before_the_reveal_the_commitments_and_the_nights_are_checked(mid_season
     for night, deck in NIGHTS.items():
         commitment = seeds.read_commitments(mid_season.commitments).by_deck[deck][:19]
         heading = f"night {night} ({mid_season.night(night)})"
-        assert lines[lines.index(heading) + 1 :][:4] == [
+        assert lines[lines.index(heading) + 1 :][:5] == [
             f"  ok    events.jsonl carries {commitment}…, published for deck {deck}",
             f"  ok    config.yaml carries {commitment}…, published for deck {deck}",
             f"  ok    replay.json carries {commitment}…, published for deck {deck}",
             "  skip  cards not recomputed: the seed of the deck is not revealed",
+            "  ok    replay.json matches the digest of events.jsonl",
         ]
     assert lines[-4:-1] == [
         "decks",
         "  note  deck d01: 1 night given (rotations 0)",
         "  note  deck d02: 1 night given (rotations 1)",
     ]
-    assert lines[-1] == "9 checks: 7 ok, 0 failed, 2 skipped"
+    assert lines[-1] == "11 checks: 9 ok, 0 failed, 2 skipped"
 
 
 def test_after_the_reveal_every_card_is_drawn_again_and_matches(end_of_season: Season) -> None:
@@ -91,13 +92,14 @@ def test_after_the_reveal_every_card_is_drawn_again_and_matches(end_of_season: S
     assert lines[1].startswith("  ok    deck d01: the revealed seed opens sha256:")
     for night in NIGHTS:
         start = lines.index(f"night {night} ({end_of_season.night(night)})")
-        shown = lines[start + 1 : start + 7]
+        shown = lines[start + 1 : start + 8]
         assert all(line.startswith("  ok    ") for line in shown)
         assert shown[3].startswith("  ok    the seed revealed in replay.json opens sha256:")
         size = "the cards recomputed from the seed (8 seats, 12 lots)"
         assert shown[4] == f"  ok    events.jsonl matches {size}"
         assert shown[5] == f"  ok    replay.json matches {size}"
-    assert lines[-1] == "14 checks: 14 ok, 0 failed, 0 skipped"
+        assert shown[6] == "  ok    replay.json matches the digest of events.jsonl"
+    assert lines[-1] == "16 checks: 16 ok, 0 failed, 0 skipped"
 
 
 def test_a_directory_of_nights_and_a_replay_file_are_nights_too(end_of_season: Season) -> None:
@@ -110,7 +112,7 @@ def test_a_directory_of_nights_and_a_replay_file_are_nights_too(end_of_season: S
     ]
     whole = seeds_cli(*common, end_of_season.season_dir)  # also holds configs/, which are no nights
     assert whole.exit_code == 0, whole.output
-    assert whole.output.splitlines()[-1] == "14 checks: 14 ok, 0 failed, 0 skipped"
+    assert whole.output.splitlines()[-1] == "16 checks: 16 ok, 0 failed, 0 skipped"
     replay = end_of_season.night("s1-d01-r0") / "replay.json"
     alone = seeds_cli(*common, replay)  # the config.yaml beside it brings the economy
     assert alone.exit_code == 0, alone.output

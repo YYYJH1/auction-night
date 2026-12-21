@@ -5,8 +5,8 @@ and configs/night_local_memory.yaml (memory on). The nights sit in
 runs/exp-memory/<phase>/<off|memory>/dNN/. For every night this script reads events.jsonl,
 calls.jsonl and config.yaml and works out, over the model seats:
 
-- the share of pledges kept, of the pledges that were kept or broken (the primary measure),
-- the share of won lots paid above the seat's own planned budget for the lot,
+- the share of won lots paid above the seat's own planned budget for the lot (the primary measure),
+- the share of pledges kept, of the pledges that were kept or broken,
 - the share of lots of priority 2 or 3 in the seat's plan that the seat did not bid on,
 - the mean surplus of a model seat, the missions completed, the share of attempts that could not
   be parsed and the tokens read and written.
@@ -38,6 +38,7 @@ from auction_night.contracts.events import (
     PlanEvent,
     loads_events,
 )
+from auction_night.engine.deal import recorded_deal_hash
 from auction_night.show.pledges import judge_pledges
 
 CONDITIONS = ("off", "memory")
@@ -65,8 +66,8 @@ def ratio(part: int, whole: int) -> float | None:
     return part / whole if whole else None
 
 
-def night_measures(night: Path) -> dict[str, Any] | None:
-    """The measures of one night, or None when the night did not finish."""
+def night_measures(night: Path) -> tuple[dict[str, Any], str | None] | None:
+    """Return the measures and recorded deal identity, when the night has an end event."""
     events = loads_events((night / "events.jsonl").read_text(encoding="utf-8"))
     end = next((e for e in events if isinstance(e, NightEndEvent)), None)
     if end is None:
@@ -125,7 +126,7 @@ def night_measures(night: Path) -> dict[str, Any] | None:
         tokens_in += int(usage.get("input_tokens") or 0)
         tokens_out += int(usage.get("output_tokens") or 0)
 
-    return {
+    measures = {
         "status": end.data.status,
         "pledges_kept": kept,
         "pledges_broken": broken,
@@ -145,6 +146,7 @@ def night_measures(night: Path) -> dict[str, Any] | None:
         "tokens_in": tokens_in,
         "tokens_out": tokens_out,
     }
+    return measures, recorded_deal_hash(events)
 
 
 def bootstrap(diffs: Sequence[float], rng: random.Random) -> tuple[float, float]:
@@ -159,42 +161,52 @@ def summarise(root: Path) -> dict[str, Any]:
         {p.name for c in CONDITIONS for p in (root / c).glob("d[0-9][0-9]") if p.is_dir()}
     )
     nights: list[dict[str, Any]] = []
-    by_deck: dict[str, dict[str, dict[str, Any]]] = {}
+    by_deck: dict[str, dict[str, tuple[dict[str, Any], str | None]]] = {}
     for deck in decks:
         for cond in CONDITIONS:
             path = root / cond / deck
-            measures = night_measures(path) if (path / "events.jsonl").is_file() else None
+            result = night_measures(path) if (path / "events.jsonl").is_file() else None
+            measures = result[0] if result is not None else None
             nights.append({"deck": deck, "condition": cond, "measures": measures})
-            if measures is not None:
-                by_deck.setdefault(deck, {})[cond] = measures
-    paired = {d: m for d, m in by_deck.items() if set(m) == set(CONDITIONS)}
+            if result is not None:
+                by_deck.setdefault(deck, {})[cond] = result
+    paired: dict[str, dict[str, dict[str, Any]]] = {}
+    pairing_issues: dict[str, str] = {}
+    for deck, modes in by_deck.items():
+        if set(modes) != set(CONDITIONS):
+            continue
+        off, off_hash = modes["off"]
+        memory, memory_hash = modes["memory"]
+        if off["status"] != "completed" or memory["status"] != "completed":
+            pairing_issues[deck] = "both nights must have completed"
+        elif off_hash is None or memory_hash is None:
+            pairing_issues[deck] = "one or both logs lack the complete deal"
+        elif off_hash != memory_hash:
+            pairing_issues[deck] = "the logs record different deals"
+        else:
+            paired[deck] = {"off": off, "memory": memory}
     rng = random.Random(SEED)
     differences: dict[str, Any] = {}
     for measure in MEASURES:
-        diffs = [
-            float(m["memory"][measure]) - float(m["off"][measure])
+        pairs = [
+            (float(m["off"][measure]), float(m["memory"][measure]))
             for m in paired.values()
             if m["memory"][measure] is not None and m["off"][measure] is not None
         ]
-        if not diffs:
+        if not pairs:
             differences[measure] = {"n": 0}
             continue
+        diffs = [memory - off for off, memory in pairs]
         low, high = bootstrap(diffs, rng)
         differences[measure] = {
-            "n": len(diffs),
-            "mean_off": fmean(
-                float(m["off"][measure]) for m in paired.values() if m["off"][measure] is not None
-            ),
-            "mean_memory": fmean(
-                float(m["memory"][measure])
-                for m in paired.values()
-                if m["memory"][measure] is not None
-            ),
+            "n": len(pairs),
+            "mean_off": fmean(off for off, _ in pairs),
+            "mean_memory": fmean(memory for _, memory in pairs),
             "mean_difference": fmean(diffs),
             "interval_95": [low, high],
         }
     unpaired = sorted(set(decks) - set(paired))
-    return {
+    summary = {
         "decks": len(decks),
         "paired_decks": len(paired),
         "unpaired_decks": unpaired,
@@ -203,6 +215,9 @@ def summarise(root: Path) -> dict[str, Any]:
         "differences": differences,
         "nights": nights,
     }
+    if pairing_issues:
+        summary["pairing_issues"] = pairing_issues
+    return summary
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -217,6 +232,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
     summary = summarise(root)
     print(f"{args.phase}: {summary['paired_decks']} paired decks of {summary['decks']}")
+    for deck, issue in summary.get("pairing_issues", {}).items():
+        print(f"  {deck}: {issue}")
     for measure, d in summary["differences"].items():
         if d["n"]:
             low, high = d["interval_95"]

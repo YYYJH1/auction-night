@@ -348,6 +348,7 @@ class Manifest(ContractModel):
     """
 
     config_hash: Sha256
+    events_hash: Sha256 | None = None
     prompt_template_version: Name
     prompt_hash: Sha256 | None = None
     tool_schema_hash: Sha256 | None = None

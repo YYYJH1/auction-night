@@ -64,29 +64,29 @@ export async function launch({
   doc.addEventListener = addTo('document');
 
   // The address bar: a list of entries and a cursor, as in a browser.
-  const entries = [{ hash }];
+  const entries = [new URL(`${base.split('?')[0]}${search}${hash}`)];
   let at = 0;
   const calls = { push: [], replace: [] };
   const location = {
     get search() {
-      return search;
+      return entries[at].search;
     },
     get hash() {
       return entries[at].hash;
     },
     get href() {
-      return `${base.split('?')[0]}${search}${entries[at].hash}`;
+      return entries[at].href;
     },
   };
   const history = {
     pushState(_state, _title, url) {
       calls.push.push(url);
-      entries.splice(at + 1, Infinity, { hash: url });
+      entries.splice(at + 1, Infinity, new URL(url, location.href));
       at += 1;
     },
     replaceState(_state, _title, url) {
       calls.replace.push(url);
-      entries[at] = { hash: url };
+      entries[at] = new URL(url, location.href);
     },
   };
   const fire = (type) => {
@@ -188,7 +188,7 @@ export async function launch({
     },
     /** The user follows a link or edits the address: a new entry, then the event. */
     navigate(newHash) {
-      entries.splice(at + 1, Infinity, { hash: newHash });
+      entries.splice(at + 1, Infinity, new URL(newHash, location.href));
       at += 1;
       fire('hashchange');
     },
@@ -207,6 +207,9 @@ export async function launch({
     },
     get hash() {
       return location.hash;
+    },
+    get href() {
+      return location.href;
     },
     text: (id) => byId.get(id).textContent,
     currentLot: () => byId.get('lot-list').querySelector('.lot-item.is-current .lot-no')?.textContent ?? null,

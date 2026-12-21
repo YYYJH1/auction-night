@@ -80,7 +80,7 @@ def test_a_season_before_its_reveal_passes_without_a_seeds_file(
     status, out, err = run_tool(repo, capsys)
     assert (status, err) == (0, "")
     assert out.splitlines()[-1] == (
-        "check_seeds: seasons/s1: 13 checks: 11 ok, 0 failed, 2 skipped (seeds not revealed yet)"
+        "check_seeds: seasons/s1: 15 checks: 13 ok, 0 failed, 2 skipped (seeds not revealed yet)"
     )
 
 
@@ -92,7 +92,7 @@ def test_a_revealed_season_passes_with_every_card_drawn_again(
     status, out, err = run_tool(repo, capsys)
     assert (status, err) == (0, "")
     assert out.splitlines()[-1] == (
-        "check_seeds: seasons/s1: 18 checks: 18 ok, 0 failed, 0 skipped (seeds revealed)"
+        "check_seeds: seasons/s1: 20 checks: 20 ok, 0 failed, 0 skipped (seeds revealed)"
     )
 
 
@@ -154,7 +154,7 @@ def test_a_season_that_is_still_being_played_may_lack_a_configuration(
     status, out, _ = run_tool(repo, capsys)
     assert status == 0
     assert out.splitlines()[-1].endswith(
-        "12 checks: 10 ok, 0 failed, 2 skipped (seeds not revealed yet)"
+        "14 checks: 12 ok, 0 failed, 2 skipped (seeds not revealed yet)"
     )
 
 

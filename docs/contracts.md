@@ -322,6 +322,10 @@ canaries of the private missions.
 
 `manifest.cleared_findings` lists the findings of the content gate that a person read and released with `export --clear`. `manifest.auto_cleared_findings` lists the findings that the gate released itself after the classifier had read the texts, each with its path, category, what the classifier said and the reason of the rule. A `text_value` of a judge's extraction that is a word of the game's own lists (a mission kind, or a tag of the night) is released whatever the classifier thought of it, and so is a `real_person` finding whose reason names only code names of the night. Both lists are empty for a night the gate passed on its own.
 
+`manifest.events_hash` is the SHA-256 digest of the event log bytes confirmed during export.
+When both files are available, `seeds verify` compares this digest with `events.jsonl`. The field
+is optional so older replays still load.
+
 ## Season files
 
 The files of a season are defined outside the five modules, and `schemas/` does not hold them.
@@ -333,6 +337,15 @@ Each names its format in `schema`.
 | `auction-night/season-seeds@1` | `seasons/<season>/seeds.json`: the deal seeds, published after the season | `src/auction_night/seeds.py` |
 | `auction-night/season-seeds-private@1` | the private file of the deal seeds, which stays outside every git work tree | `src/auction_night/seeds.py` |
 | `auction-night/leaderboard@1` | `leaderboard.json`: the board that `auction-night season` builds from finished nights | `src/auction_night/season.py` |
+| `auction-night/season-index@1` | `seasons/index.json`, the published season ids in display order and the default | `site/board.js` |
+
+To add a season to the home page, publish its leaderboard and replays under `seasons/<season>/`
+and add the id to the index's `seasons` list. Its `default` value must be one of those ids.
+Run `uv run python tools/check_leaderboard.py` to check the published boards and their indexed
+replays. This compares each replay's metadata, settlements and scores with its board and log,
+and checks published seed commitments when present. An indexed rotation night needs a complete
+recorded deal. The leaderboard checks these deals across rotations of a deck and lists missing
+rotation numbers in `missing_rotations`.
 
 ## Schemas
 

@@ -16,6 +16,14 @@
 | `show runs/night-01` | 对一夜已录下的比赛调用节目层的模型，并把它们的回答录下来。主持人、两位评委和内容分类器在赛后工作，`export` 从不调用它们：其中某一个是模型时，`export` 从运行目录里的 `host_calls.jsonl`、`judge_calls.jsonl` 或 `scan_calls.jsonl` 读它的回答，这几个文件由 `show` 写出。这一夜用录像带重跑，所以选手座位不调用任何模型。模拟角色当场照常运行，不留文件。调用按价目表计费，`limits.max_cost_per_night_usd` 同样限制节目层自己能花多少。某个模型没有任何回答，或费用上限拦下调用时，不写任何文件，退出状态为 1。已有的录像带需要 `--overwrite` 才会被替换。 |
 | `seeds` | 管一个赛季的种子承诺。`seeds new` 为每副牌抽一个秘密种子，写出赛前要公布的承诺，种子本身存进仓库之外的私密文件。`seeds plan` 写出每一夜的配置，`seeds env` 打印让一夜拿到种子的那一行，`seeds reveal` 在赛后打开承诺，`seeds verify --commitments seasons/s1/commitments.json --seeds seasons/s1/seeds.json seasons/s1` 把承诺和各夜对照核对，并重新算一遍各夜的牌。各步怎样衔接，见 [TRANSPARENCY_zh.md](../TRANSPARENCY_zh.md) 里的“种子承诺”一节。 |
 
+可在 `estimate` 中加 `--history runs/local`，让估算读取已有的配置和录带。这个选项可以重复指定，
+也接受包含多个运行目录的父目录。命令在本地按模型、厂商、端点类型、阶段、记忆设置、输出上限、
+思考设置和提示词摘要匹配选手样本。新录带自带提示词摘要，旧录带可从与配置相符的回放清单读取。
+报告会列出每组样本数，并用各类 token 的第 50 和第 90 百分位估算。样本取自用量完整的动作，包含重试的用量。
+节目层及缺少匹配样本的阶段使用基础估算。
+
+覆盖重跑后，如果已有回放的日志摘要缺失或过期，`run` 和 `play` 会给出提示。再运行一次 `export` 即可刷新回放。
+
 ## 开发
 
 检查命令见 [CONTRIBUTING_zh.md](../CONTRIBUTING_zh.md) 的“检查”一节。README 和 [how-it-works_zh.md](how-it-works_zh.md) 的配图由 `tools/readme_assets/` 生成。重新生成的办法见那里的 [README](../tools/readme_assets/README_zh.md)。

@@ -64,24 +64,35 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any, Final, Literal
 
+import yaml
+
 from auction_night.contracts.config import (
     ExchangeRate,
     ModelPrice,
     NightConfig,
     PricesFile,
     RoleConfig,
+    SeatConfig,
+    config_hash,
     find_placeholders,
+    load_config,
     load_prices,
 )
-from auction_night.contracts.events import CostEventData, NightStatus
-from auction_night.llm.cassette import CallKey
+from auction_night.contracts.events import CostEventData, NightStatus, sha256_digest
+from auction_night.contracts.replay import Replay
+from auction_night.llm.cassette import CallKey, Cassette, CassetteError
 from auction_night.llm.client import Usage
+from auction_night.prompts import seat_templates_digest
 
 MICRO: Final = Decimal(1_000_000)
 
 
 class MissingPriceError(LookupError):
     """A model has no price although the night has a cost cap."""
+
+
+class EstimateHistoryError(ValueError):
+    """A directory or recording supplied for an estimate cannot be read."""
 
 
 class ExchangeRateError(ValueError):
@@ -538,6 +549,9 @@ class NightEstimate:
     show_mocks: int = 0
     scan_texts: int = 0
     rates: Mapping[str, ExchangeRate] = field(default_factory=dict)
+    memory: str = "off"
+    history_requested: bool = False
+    history_samples: Mapping[tuple[str, str, str], int] = field(default_factory=dict)
 
     @property
     def priced_seats(self) -> tuple[SeatEstimate, ...]:
@@ -584,6 +598,156 @@ def _bill(
         cache_write=prefix * first,
         cache_read=prefix * max(calls - 1, Decimal(0)),
         output=assumptions.output_per_call * calls * factor + Decimal(thinking) * calls,
+    )
+
+
+@dataclass(frozen=True)
+class _ObservedUsage:
+    samples: int
+    low: Usage
+    high: Usage
+
+
+@dataclass(frozen=True)
+class _HistoryProfile:
+    model: str
+    vendor: str
+    kind: str
+    max_tokens: int | None
+    thinking: str | None
+    effort: str | None
+
+
+def _history_profile(config: NightConfig, seat: SeatConfig) -> _HistoryProfile:
+    assert seat.model is not None and seat.vendor is not None and seat.endpoint is not None
+    return _HistoryProfile(
+        model=seat.model,
+        vendor=seat.vendor,
+        kind=config.endpoints[seat.endpoint].kind,
+        max_tokens=seat.max_tokens,
+        thinking=seat.thinking.type if seat.thinking is not None else None,
+        effort=seat.effort,
+    )
+
+
+def _legacy_prompt_hash(directory: Path, config: NightConfig) -> str | None:
+    """Read template provenance for older cassettes from the matching exported replay."""
+    target = directory / "replay.json"
+    if not target.is_file():
+        return None
+    try:
+        replay = Replay.model_validate_json(target.read_bytes())
+        manifest = replay.manifest
+        if replay.night.id != config.night.id or manifest.config_hash != config_hash(config):
+            return None
+        digest = manifest.events_hash
+        if digest is not None and digest != sha256_digest(
+            (directory / "events.jsonl").read_bytes()
+        ):
+            return None
+        return manifest.prompt_hash
+    except (OSError, ValueError):
+        return None
+
+
+def _usage_percentile(usages: Sequence[Usage], percentile: int) -> Usage:
+    index = (len(usages) * percentile + 99) // 100 - 1
+
+    def pick(values: Iterable[int]) -> int:
+        return sorted(values)[index]
+
+    return Usage(
+        input_tokens=pick(u.input_tokens for u in usages),
+        cache_read_input_tokens=pick(u.cache_read_input_tokens for u in usages),
+        cache_write_input_tokens=pick(u.cache_write_input_tokens for u in usages),
+        output_tokens=pick(u.output_tokens for u in usages),
+    )
+
+
+def _observed_usage(
+    config: NightConfig, paths: Sequence[Path]
+) -> dict[tuple[_HistoryProfile, str], _ObservedUsage]:
+    """Sample fully metered seat actions, adding the usage from their retries."""
+    wanted = {
+        _history_profile(config, seat)
+        for seat in config.seats
+        if seat.kind == "llm" and seat.endpoint is not None
+    }
+    directories: set[Path] = set()
+    for path in paths:
+        if not path.is_dir():
+            raise EstimateHistoryError(f"not a history directory: {path}")
+        directories.update(cassette.parent.resolve() for cassette in path.rglob("calls.jsonl"))
+    prompt_hash = seat_templates_digest(config.night.lang, config.night.memory)
+    samples: dict[tuple[_HistoryProfile, str], list[Usage]] = {}
+    for directory in sorted(directories):
+        snapshot = directory / "config.yaml"
+        if not snapshot.is_file():
+            continue  # interrupted runs can have a recording without a saved configuration
+        try:
+            recorded = load_config(snapshot)
+            if recorded.night.memory != config.night.memory:
+                continue
+            profiles = {
+                seat.seat: profile
+                for seat in recorded.seats
+                if seat.kind == "llm" and (profile := _history_profile(recorded, seat)) in wanted
+            }
+            if not profiles:
+                continue
+            cassette = Cassette.replay(directory / "calls.jsonl")
+        except (OSError, ValueError, yaml.YAMLError, CassetteError) as exc:
+            raise EstimateHistoryError(
+                f"cannot read estimate history in {directory} ({type(exc).__name__})"
+            ) from None
+        actions: dict[CallKey, Usage | None] = {}
+        entries = cassette.entries
+        legacy_hash = (
+            _legacy_prompt_hash(directory, recorded)
+            if any(entry.prompt_hash is None for entry in entries)
+            else None
+        )
+        for entry in entries:
+            seat = entry.key.seat
+            if seat is None or seat not in profiles:
+                continue
+            profile = profiles[seat]
+            if entry.key.night != recorded.night.id or (entry.model, entry.kind) != (
+                profile.model,
+                profile.kind,
+            ):
+                raise EstimateHistoryError(
+                    f"{directory}: recording does not match the configuration"
+                )
+            action = entry.key.with_attempt(1)
+            previous = actions.get(action, Usage())
+            matches = (entry.prompt_hash or legacy_hash) == prompt_hash and entry.request.get(
+                "max_tokens"
+            ) == profile.max_tokens
+            actions[action] = (
+                previous + Usage.from_dict(entry.usage)
+                if matches and previous is not None and entry.usage is not None
+                else None
+            )
+        for action, usage in actions.items():
+            if usage is not None:
+                assert action.seat is not None
+                samples.setdefault((profiles[action.seat], action.phase), []).append(usage)
+    return {
+        key: _ObservedUsage(
+            len(usages), _usage_percentile(usages, 50), _usage_percentile(usages, 90)
+        )
+        for key, usages in samples.items()
+    }
+
+
+def _add_observed(base: TokenBill, samples: Sequence[tuple[Decimal, Usage]]) -> TokenBill:
+    return TokenBill(
+        input=base.input + sum(calls * u.input_tokens for calls, u in samples),
+        cache_read=base.cache_read + sum(calls * u.cache_read_input_tokens for calls, u in samples),
+        cache_write=base.cache_write
+        + sum(calls * u.cache_write_input_tokens for calls, u in samples),
+        output=base.output + sum(calls * u.output_tokens for calls, u in samples),
     )
 
 
@@ -684,20 +848,47 @@ def estimate_night(
     *,
     assumptions: EstimateAssumptions | None = None,
     nights: int = 1,
+    history: Sequence[Path] = (),
 ) -> NightEstimate:
-    """Calls, tokens and cost of one night, from the configuration alone: the model seats, and
-    the roles of the show layer that are models."""
+    """Estimate the seats and the show layer. History can supply recorded seat token sizes."""
     assumptions = assumptions or EstimateAssumptions()
     breakdown = calls_breakdown(config)
-    calls = _to_decimal(sum(breakdown.values(), Fraction(0)))
+    per_seat = sum(breakdown.values(), Fraction(0))
+    calls = _to_decimal(per_seat)
+    phases = {phase: count for phase, count in breakdown.items() if phase != "english" and count}
+    if breakdown["english"]:
+        phases["english_init"] = Fraction(config.night.lots_per_format)
+        phases["english_revise"] = breakdown["english"] - phases["english_init"]
+    observed = _observed_usage(config, history) if history else {}
+    used: set[tuple[_HistoryProfile, str]] = set()
     rows = []
     for seat in sorted(config.seats, key=lambda s: s.seat):
         if seat.kind != "llm" or seat.endpoint is None or seat.model is None:
             continue
-        anthropic = config.endpoints[seat.endpoint].kind == "anthropic"
-        high_factor = assumptions.anthropic_token_factor_high if anthropic else Decimal(1)
-        low = _bill(calls, assumptions, Decimal(1), assumptions.thinking_tokens_low)
-        high = _bill(calls, assumptions, high_factor, assumptions.thinking_tokens_high)
+        endpoint = config.endpoints[seat.endpoint].kind
+        profile = _history_profile(config, seat)
+        high_factor = (
+            assumptions.anthropic_token_factor_high if endpoint == "anthropic" else Decimal(1)
+        )
+        measured = Fraction(0)
+        low_samples, high_samples = [], []
+        for phase, count in phases.items():
+            key = (profile, phase)
+            sample = observed.get(key)
+            if sample is not None and count:
+                measured += count
+                weight = _to_decimal(count)
+                low_samples.append((weight, sample.low))
+                high_samples.append((weight, sample.high))
+                used.add(key)
+        fallback = _to_decimal(per_seat - measured)
+        low = _add_observed(
+            _bill(fallback, assumptions, Decimal(1), assumptions.thinking_tokens_low), low_samples
+        )
+        high = _add_observed(
+            _bill(fallback, assumptions, high_factor, assumptions.thinking_tokens_high),
+            high_samples,
+        )
         found = prices.lookup(seat.model)
         rate = None if found is None else prices.units_per_usd(found[1])
         rows.append(
@@ -720,6 +911,10 @@ def estimate_night(
         for label, role in roles
         if role.kind == "llm"
     )
+    sample_counts: dict[tuple[str, str, str], int] = {}
+    for profile, phase in used:
+        key = (profile.model, profile.kind, phase)
+        sample_counts[key] = sample_counts.get(key, 0) + observed[profile, phase].samples
     return NightEstimate(
         night_id=config.night.id,
         nights=nights,
@@ -734,6 +929,9 @@ def estimate_night(
         show_mocks=mocks,
         scan_texts=texts,
         rates=dict(prices.rates),
+        memory=config.night.memory,
+        history_requested=bool(history),
+        history_samples=sample_counts,
     )
 
 
@@ -923,6 +1121,17 @@ def format_estimate(estimate: NightEstimate) -> str:
     parts = ", ".join(f"{name} {_number(n)}" for name, n in estimate.breakdown.items() if n)
     per_seat = sum(estimate.breakdown.values(), Fraction(0))
     out.append(f"Calls per model seat and night: {_number(per_seat)} ({parts})")
+    if seats and (estimate.memory != "off" or estimate.history_requested):
+        out.append(f"Seat memory: {estimate.memory}")
+        if estimate.history_samples:
+            out.append("Recorded seat usage (50th and 90th percentiles per token category):")
+            for (model, endpoint, phase), samples in sorted(estimate.history_samples.items()):
+                out.append(f"  {model} ({endpoint}), {phase}: {samples} actions")
+            out.append("Phases without matching samples use the baseline assumptions below.")
+        elif estimate.history_requested:
+            out.append("No recorded seat usage matches this estimate. Using baseline assumptions.")
+        else:
+            out.append("Using baseline assumptions. Give --history for memory-specific estimates.")
     if estimate.seats_without_calls:
         out.append(f"{estimate.seats_without_calls} bot, mock or human seats make no model calls.")
     out.append("")

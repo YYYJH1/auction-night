@@ -1,11 +1,10 @@
 // The home page: connects the texts, the leaderboard, the language buttons and the browser.
 //
 // The decisions live in the other files of this folder. This one reads the language that the
-// reader chose before (the only thing the page remembers, in localStorage, and only when the
-// browser lets it), asks the browser for the language list, fetches the leaderboard of the
-// season from this site, and redraws the page when a language button is pressed.
+// reader chose before, asks the browser for the language list, and fetches the season index and
+// the selected leaderboard from this site.
 
-import { loadBoard } from './board.js';
+import { loadBoard, loadIndex } from './board.js';
 import { applyLanguage, renderSeason, seasonParts } from './page.js';
 import { LANGS, pickLanguage } from './strings.js';
 
@@ -37,12 +36,17 @@ function browserLanguages() {
 }
 
 const parts = seasonParts(doc);
+const fetchJson = win.fetch.bind(win);
 let lang = pickLanguage({ stored: remembered(), languages: browserLanguages() });
 let state = { status: 'loading' };
+let seasons = [];
+let seasonId = null;
+let deck = '';
+let latestRequest = 0;
 
 function draw() {
   applyLanguage(doc, lang);
-  renderSeason(doc, parts, state, lang);
+  renderSeason(doc, parts, state, { seasons, seasonId, deck, lang });
 }
 
 for (const button of doc.querySelectorAll('[data-lang]')) {
@@ -55,11 +59,42 @@ for (const button of doc.querySelectorAll('[data-lang]')) {
   });
 }
 
+async function openSeason(id) {
+  const request = ++latestRequest;
+  seasonId = id;
+  deck = '';
+  state = { status: 'loading' };
+  draw();
+  const board = await loadBoard(fetchJson, id);
+  if (request !== latestRequest) return;
+  state = board.ok ? { status: 'ready', ...board } : { status: 'failed' };
+  if (board.ok && board.decks.length > 1) deck = board.decks[0];
+  draw();
+}
+
+parts.seasonSelect.addEventListener('change', () => {
+  const selected = parts.seasonSelect.value;
+  if (selected !== seasonId && seasons.includes(selected)) openSeason(selected);
+});
+
+parts.deckSelect.addEventListener('change', () => {
+  const selected = parts.deckSelect.value;
+  if (state.status === 'ready' && (selected === '' || state.decks.includes(selected))) {
+    deck = selected;
+    draw();
+  }
+});
+
 async function boot() {
   draw();
-  const board = await loadBoard(win.fetch.bind(win));
-  state = board.ok ? { status: 'ready', ...board } : { status: 'failed' };
-  draw();
+  const index = await loadIndex(fetchJson);
+  if (index.ok) {
+    seasons = index.seasons;
+    await openSeason(index.defaultSeason);
+  } else {
+    state = { status: 'failed' };
+    draw();
+  }
 }
 
 boot();

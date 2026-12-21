@@ -93,6 +93,7 @@ from auction_night.contracts.events import (
     Sha256,
     parse_event,
     seed_commitment,
+    sha256_digest,
     validate_log,
 )
 from auction_night.contracts.mechanism import ContractModel
@@ -900,6 +901,7 @@ class NightFiles:
     events: tuple[AnyEvent, ...] | None = None
     config: NightConfig | None = None
     replay: Replay | None = None
+    events_hash: str | None = None
 
     def night_ids(self) -> dict[str, str]:
         """The night id that each file names."""
@@ -915,8 +917,12 @@ class NightFiles:
         return found
 
 
-def _read_events(path: Path) -> tuple[AnyEvent, ...]:
-    text = _read_text(path, "event log")
+def _read_events(path: Path) -> tuple[tuple[AnyEvent, ...], str]:
+    try:
+        raw = path.read_bytes()
+        text = raw.decode("utf-8")
+    except (OSError, ValueError) as exc:
+        raise SeedsError(f"cannot read event log {path}: {exc}") from None
     events = []
     for number, line in enumerate(text.split("\n"), start=1):
         if not line.strip():
@@ -928,7 +934,7 @@ def _read_events(path: Path) -> tuple[AnyEvent, ...]:
     problems = validate_log(events)
     if problems:
         raise SeedsError(f"{path}: {problems[0]}")
-    return tuple(events)
+    return tuple(events), sha256_digest(raw)
 
 
 def _read_config(path: Path) -> NightConfig:
@@ -955,11 +961,13 @@ def load_night(path: Path) -> NightFiles:
         if not events_path.is_file() and not replay_path.is_file():
             raise SeedsError(f"{path} holds neither {EVENTS_FILE} nor {REPLAY_FILE}")
         config_path = path / CONFIG_FILE
+        events, events_hash = _read_events(events_path) if events_path.is_file() else (None, None)
         return NightFiles(
             label=str(path),
-            events=_read_events(events_path) if events_path.is_file() else None,
+            events=events,
             config=_read_config(config_path) if config_path.is_file() else None,
             replay=_read_replay(replay_path) if replay_path.is_file() else None,
+            events_hash=events_hash,
         )
     if not path.is_file():
         raise SeedsError(f"not a file or directory: {path}")
@@ -1190,6 +1198,13 @@ def verify_night(
     seed = None if revealed is None else revealed.by_deck.get(deck)
     checks += _seed_checks(files, expected, seed)
     checks += _card_checks(files, seed, revealed is not None, lacking)
+    replay_hash = files.replay.manifest.events_hash if files.replay is not None else None
+    if replay_hash is not None and files.events_hash is not None:
+        checks.append(
+            _ok(f"{REPLAY_FILE} matches the digest of {EVENTS_FILE}")
+            if replay_hash == files.events_hash
+            else _fail(f"{REPLAY_FILE} has an events_hash different from {EVENTS_FILE}")
+        )
     return checks
 
 

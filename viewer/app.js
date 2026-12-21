@@ -71,6 +71,7 @@ let recapState = null;
 let view = 'lots';
 let revealed = false; // the spoiler gate of the highlights and of the review is open
 let shownRecap = null; // {index, lens}: what the stage shows while the recap plays
+let latestLoad = 0;
 
 const playing = () => (view === 'lots' ? state.playing : view === 'recap' ? recapState.playing : false);
 // The parts that are a page in the place of the stage: nothing plays there.
@@ -359,7 +360,7 @@ function momentOf(model, stage, id) {
 
 // --------------------------------------------------------------------------- starting
 
-function start(model, { honourHash }) {
+function start(model, { honourHash, localFile }) {
   frames.stop();
   const nightId = model.night.id;
   const stage = createStage(doc, els.lotStage, model, { reduceMotion });
@@ -408,7 +409,14 @@ function start(model, { honourHash }) {
   let canonical = formatHash(nightId, state.lot);
   if (opening !== 'lots') canonical = formatPageHash(nightId, opening);
   else if (moment !== null) canonical = formatMomentHash(nightId, link.moment);
-  history.replaceState(null, '', canonical);
+  const address = new URL(window.location.href);
+  if (localFile && address.searchParams.has('replay')) {
+    address.searchParams.delete('replay');
+    address.hash = canonical;
+    history.replaceState(null, '', address.href);
+  } else {
+    history.replaceState(null, '', canonical);
+  }
   if (link !== null && link.night !== nightId) {
     showPanel('notice', [STR.linkNight(cleanLine(link.night, 40), nightId)]);
   } else {
@@ -419,14 +427,14 @@ function start(model, { honourHash }) {
   if (opening !== 'lots') setView(opening);
 }
 
-async function loadFile(file) {
-  // A deep link opened before any replay is honoured by the first file. Later files start at lot 1.
-  const first = session === null;
+async function loadReplay(readText, { honourHash, localFile = false }) {
+  const request = ++latestLoad;
   showPanel('loading');
   try {
-    start(parseReplay(await readFileText(file)), { honourHash: first });
+    const text = await readText();
+    if (request === latestLoad) start(parseReplay(text), { honourHash, localFile });
   } catch (error) {
-    fail(error);
+    if (request === latestLoad) fail(error);
   }
 }
 
@@ -435,7 +443,11 @@ async function boot() {
   followBarHeight();
   els.file.addEventListener('change', () => {
     const file = els.file.files?.[0];
-    if (file) loadFile(file).finally(() => (els.file.value = ''));
+    if (file) {
+      els.file.value = '';
+      // The first replay can follow the deep link. Later files open at lot 1.
+      loadReplay(() => readFileText(file), { honourHash: session === null, localFile: true });
+    }
   });
   window.addEventListener('hashchange', followAddress);
   doc.addEventListener('keydown', (event) => {
@@ -457,13 +469,10 @@ async function boot() {
     showPanel('welcome');
     return;
   }
-  showPanel('loading');
-  try {
-    const text = await fetchReplayText(param, window.location.href, window.fetch.bind(window));
-    start(parseReplay(text), { honourHash: true });
-  } catch (error) {
-    fail(error);
-  }
+  await loadReplay(
+    () => fetchReplayText(param, window.location.href, window.fetch.bind(window)),
+    { honourHash: true },
+  );
 }
 
 boot();

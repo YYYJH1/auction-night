@@ -1,5 +1,5 @@
 // The home page: puts the texts of one language into index.html, and builds the leaderboard and
-// the cards of the six nights from the checked leaderboard. Both take the document as an
+// the replay cards from the checked leaderboard. Both take the document as an
 // argument and know nothing of the address bar, the storage or the network (main.js does).
 
 import { replayHref } from './board.js';
@@ -31,15 +31,23 @@ export function seasonParts(doc) {
     return el;
   };
   return {
+    seasonFilter: find('season-filter'),
+    seasonSelect: find('select-season'),
+    summary: find('season-summary'),
+    rotationProgress: find('rotation-progress'),
     board: find('board'),
     boardNote: find('board-note'),
     boardFoot: find('board-foot'),
+    intervalNote: find('board-interval-note'),
+    seasonNotes: find('season-notes'),
     nightsBlock: find('nights-block'),
+    deckFilter: find('deck-filter'),
+    deckSelect: find('select-deck'),
     nights: find('nights'),
   };
 }
 
-function boardTable(doc, rows, lang) {
+function boardTable(doc, rows, lang, showIntervals) {
   const t = (key, ...args) => textOf(lang, key, ...args);
   const head = h(
     doc,
@@ -50,6 +58,7 @@ function boardTable(doc, rows, lang) {
     h(doc, 'th', { scope: 'col', class: 'num' }, t('board.nights')),
     h(doc, 'th', { scope: 'col', class: 'num' }, t('board.surplus')),
     h(doc, 'th', { scope: 'col', class: 'num' }, t('board.abstain')),
+    showIntervals ? h(doc, 'th', { scope: 'col', class: 'num' }, t('board.interval')) : null,
   );
   const body = rows.map((row) =>
     h(
@@ -67,6 +76,7 @@ function boardTable(doc, rows, lang) {
       h(doc, 'td', { class: 'num' }, row.nights),
       h(doc, 'td', { class: row.sign > 0 ? 'num is-gain' : row.sign < 0 ? 'num is-loss' : 'num' }, row.mean),
       h(doc, 'td', { class: 'num' }, row.abstain),
+      showIntervals ? h(doc, 'td', { class: 'num' }, row.interval ?? '—') : null,
     ),
   );
   return h(doc, 'table', { class: 'board', 'aria-labelledby': 'board-title' }, h(doc, 'thead', {}, head), h(doc, 'tbody', {}, body));
@@ -88,33 +98,64 @@ function nightCard(doc, seasonId, id, number, lang) {
   );
 }
 
-/**
- * Show the season in a language. `state` is {status: 'loading'}, {status: 'failed'} or the
- * result of parseBoard with the status 'ready' added. While the board is not there, one line
- * stands in its place, and after a failure the line holds a link to the notes of the season, so
- * the section is never empty.
- */
-export function renderSeason(doc, parts, state, lang) {
+function selectOptions(doc, select, choices, selected) {
+  select.replaceChildren(...choices.map(([value, label]) => h(doc, 'option', { value }, label)));
+  select.value = selected;
+}
+
+/** Show the selected leaderboard and the replay cards for the selected deck. */
+export function renderSeason(doc, parts, state, { seasons, seasonId, deck, lang }) {
   const ready = state.status === 'ready';
+  const s1 = seasonId === 's1';
+  parts.seasonFilter.hidden = seasons.length < 2;
+  if (!parts.seasonFilter.hidden) {
+    selectOptions(doc, parts.seasonSelect, seasons.map((id) => [id, id]), seasonId);
+  }
+  parts.summary.hidden = !ready;
+  parts.rotationProgress.hidden = true;
   parts.boardNote.hidden = !ready;
-  parts.boardFoot.hidden = !ready;
+  parts.boardFoot.hidden = true;
   parts.nightsBlock.hidden = !ready;
+  parts.deckFilter.hidden = !ready || state.decks.length < 2;
   clear(parts.board);
   clear(parts.nights);
   if (!ready) {
     const failed = state.status === 'failed';
+    const notes = failed && (s1 || seasonId === null);
     parts.board.appendChild(
       h(
         doc,
         'p',
         { class: 'note', role: 'status' },
         textOf(lang, failed ? 'season.failed' : 'season.loading'),
-        failed ? ' ' : null,
-        failed ? h(doc, 'a', { href: textOf(lang, 'link.seasons') }, textOf(lang, 'season.failedLink')) : null,
+        notes ? ' ' : null,
+        notes ? h(doc, 'a', { href: textOf(lang, 'link.seasons') }, textOf(lang, 'season.failedLink')) : null,
       ),
     );
     return;
   }
-  parts.board.appendChild(boardTable(doc, state.rows, lang));
-  state.nights.forEach((id, i) => parts.nights.appendChild(nightCard(doc, state.seasonId, id, i + 1, lang)));
+  const showIntervals = state.rows.some((row) => row.interval !== null);
+  const singleDeck = state.decks.length === 1 && !showIntervals;
+  parts.summary.textContent = textOf(lang, 'season.summary', seasonId, state.nights.length, state.decks.length);
+  if (state.incomplete.length > 0) {
+    const pending = state.incomplete.map(({ id, missing }) => {
+      const rotations = missing.map((r) => `r${r}`).join(', ');
+      return rotations ? textOf(lang, 'season.missingRotations', id, rotations) : id;
+    });
+    parts.rotationProgress.textContent = textOf(lang, 'season.provisional', pending.join(' · '));
+    parts.rotationProgress.hidden = false;
+  }
+  parts.intervalNote.textContent = singleDeck ? textOf(lang, 'season.oneDeck') : '';
+  parts.seasonNotes.hidden = !s1;
+  parts.boardFoot.hidden = !singleDeck && !s1;
+  parts.board.appendChild(boardTable(doc, state.rows, lang, showIntervals));
+  if (!parts.deckFilter.hidden) {
+    const choices = [['', textOf(lang, 'season.allDecks')], ...state.decks.map((id) => [id, id])];
+    selectOptions(doc, parts.deckSelect, choices, deck);
+  }
+  state.nights.forEach(({ id, deck: nightDeck }, i) => {
+    if (deck === '' || nightDeck === deck) {
+      parts.nights.appendChild(nightCard(doc, seasonId, id, i + 1, lang));
+    }
+  });
 }

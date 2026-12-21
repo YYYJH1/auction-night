@@ -210,6 +210,9 @@ Anthropic 关于严格工具调用的文档，在受支持的 schema 特性里�
 
 `manifest.cleared_findings` 列出由人读过、用 `export --clear` 放行的内容闸门命中项。`manifest.auto_cleared_findings` 列出闸门在分类器读完文本之后自己放行的命中项，每条带路径、类别、分类器说的话和规则给出的理由。评委摘录里的 `text_value` 如果是游戏自己清单上的词（任务类型，或本夜的标签），不论分类器怎么看，都会放行；分类器指出的名字只是本夜座位代号的 `real_person` 命中项，同样放行。内容闸门自己就通过的一夜，两个列表都是空的。
 
+`manifest.events_hash` 是导出时核对过的事件日志字节的 SHA-256 摘要。两份文件齐备时，
+`seeds verify` 会用这个摘要核对 `events.jsonl`。这个字段可选，早期的回放也可读取。
+
 ## 赛季文件
 
 赛季的文件定义在这五个模块之外，`schemas/` 里没有它们。每个文件在 `schema` 里写明自己的格式。
@@ -220,6 +223,13 @@ Anthropic 关于严格工具调用的文档，在受支持的 schema 特性里�
 | `auction-night/season-seeds@1` | `seasons/<season>/seeds.json`：发牌种子，在赛季后公布 | `src/auction_night/seeds.py` |
 | `auction-night/season-seeds-private@1` | 发牌种子的私密文件，始终留在所有 git 工作树之外 | `src/auction_night/seeds.py` |
 | `auction-night/leaderboard@1` | `leaderboard.json`：`auction-night season` 从已打完的夜里建出的积分榜 | `src/auction_night/season.py` |
+| `auction-night/season-index@1` | `seasons/index.json`，记录已发布赛季的显示顺序和默认赛季 | `site/board.js` |
+
+要在首页加入一季，把积分榜和回放放到 `seasons/<season>/` 下，再把赛季 ID 加进索引的
+`seasons` 列表。`default` 的值要在该列表中。
+运行 `uv run python tools/check_leaderboard.py` 核对榜单和索引中的回放。检查包括回放身份、
+成交和积分与对应榜单及日志的一致性。已发布的种子承诺也会一并核验。索引中的轮座夜需要完整的发牌记录，
+榜单会核对同牌组的各轮发牌。轮座未完成的牌组在 `missing_rotations` 中列出缺失的轮座编号。
 
 ## Schema
 

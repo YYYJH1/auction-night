@@ -35,6 +35,7 @@ ten-thousandths, so no floating point arithmetic touches a card.
 """
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from fractions import Fraction
 from typing import Any, Final
@@ -42,9 +43,13 @@ from typing import Any, Final
 from auction_night.contracts.config import BlindConfig, NightConfig, NightSettings
 from auction_night.contracts.events import (
     SEED_PATTERN,
+    AnyEvent,
     CollectorMission,
     DealPrivateData,
+    DealPrivateEvent,
+    HammerEvent,
     Mission,
+    NightStartEvent,
     ShillMission,
     canonical_json,
     sha256_digest,
@@ -213,6 +218,45 @@ class Deal:
     def digest(self) -> str:
         """``sha256:<hex>`` of the canonical JSON of the whole deal."""
         return sha256_digest(canonical_json(self.to_dict()))
+
+
+def recorded_deal_hash(events: Sequence[AnyEvent]) -> str | None:
+    """Identify the deal recorded in a log, independent of the players and their actions.
+
+    Legacy logs may lack the private cards. An unplayed blind box also has no recorded true
+    value. In either case the identity is unavailable.
+    """
+    if not events or not isinstance(events[0], NightStartEvent):
+        return None
+    start = events[0].data
+    cards = sorted(
+        (event.data for event in events if isinstance(event, DealPrivateEvent)),
+        key=lambda card: card.seat,
+    )
+    if not cards or [card.seat for card in cards] != sorted(seat.seat for seat in start.seats):
+        return None
+    blind_values = {
+        event.lot: event.data.true_value
+        for event in events
+        if isinstance(event, HammerEvent)
+        and event.lot is not None
+        and event.data.true_value is not None
+    }
+    blind_lots = {lot.lot for lot in start.lots if lot.format == "blind_box"}
+    private_lots = {lot.lot for lot in start.lots} - blind_lots
+    if blind_values.keys() != blind_lots or any(
+        card.values.keys() != private_lots or card.signals.keys() != blind_lots for card in cards
+    ):
+        return None
+    return sha256_digest(
+        canonical_json(
+            {
+                "lots": start.lots,
+                "cards": cards,
+                "blind_values": blind_values,
+            }
+        )
+    )
 
 
 # ------------------------------------------------------------------------------- the deal

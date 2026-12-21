@@ -5,6 +5,7 @@
 
 import { readFileSync } from 'node:fs';
 
+import { INDEX_URL } from '../../site/board.js';
 import { FakeDocument, walk } from './fake_dom.js';
 import { REPO } from './helpers.js';
 
@@ -99,7 +100,10 @@ let counter = 0;
  * the value kept from an earlier visit), 'throws' (reading and writing fail), 'full' (only writing
  * fails) or 'blocked' (touching window.localStorage fails). `fetchImpl` gives the response.
  */
-export async function launchHome({ languages = ['en-US'], storage = 'works', stored, fetchImpl } = {}) {
+export async function launchHome({
+  languages = ['en-US'], storage = 'works', stored, fetchImpl,
+  indexImpl = answer.json(JSON.parse(read(INDEX_URL))),
+} = {}) {
   const doc = makeDocument();
   const kept = new Map(stored === undefined ? [] : [[KEY, stored]]);
   const writes = [];
@@ -115,7 +119,7 @@ export async function launchHome({ languages = ['en-US'], storage = 'works', sto
     navigator: { languages, language: languages[0] },
     fetch: async (url, options) => {
       fetches.push([url, options]);
-      return fetchImpl(url, options);
+      return (url === INDEX_URL ? indexImpl : fetchImpl)(url, options);
     },
   };
   if (storage === 'blocked') {
@@ -166,6 +170,11 @@ export async function launchHome({ languages = ['en-US'], storage = 'works', sto
     },
     /** Press a language button: 'zh' or 'en'. */
     click: (lang) => doc.querySelector(`[data-lang=${lang}]`).dispatch('click'),
+    select(id, value) {
+      const el = doc.getElementById(id);
+      el.value = value;
+      el.dispatch('change');
+    },
     /** The text of the board: one array of cell texts per row of the body. */
     rows: () => doc.getElementById('board').querySelectorAll('tbody tr').map((tr) => tr.children.map((cell) => cell.textContent)),
     close() {

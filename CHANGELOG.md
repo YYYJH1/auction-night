@@ -11,10 +11,22 @@ All notable changes to this project are listed here. The format follows [Keep a 
 - **Landing page.** The root of the site leads to the demo night, shows the season s1 leaderboard and links the six nights of the season, in Chinese and English.
 - **Memory.** `night.memory: plan_pledges` shows a seat, in every call after the plan, its own plan for the lot in progress, what is left of the plan and the public pledges still in force. It is off by default. `configs/night_local_memory.yaml` is the local night with the setting on.
 - **Case study.** `docs/case-memory.md` plays 30 decks with the memory off and on, with `tools/exp_memory.py` and `tools/exp_memory_plot.py` for the summary and the figure.
+- **Historical estimates.** `estimate --history` uses recorded seat usage by model, endpoint kind, phase and memory setting.
+- **Season browsing.** The homepage reads a season index and displays deck filters and rank intervals where available.
 
 ### Changed
 
 - The content gate clears, after the classifier has answered, a finding on a mission kind or tag in a judge's extraction and a real-person finding that names only seat code names, and lists them in `manifest.auto_cleared_findings`.
+- New replays carry `manifest.events_hash`. Overwriting a run with a different log prompts a fresh export, and season verification checks the digest when present.
+
+### Fixed
+
+- Season ranking validates the seating chart of each rotation.
+- Rotation and memory-pair checks compare the recorded deals. The homepage marks incomplete rotations and the release check verifies every indexed replay's path, settlements and scores.
+- The replay viewer keeps the most recent file selection when an earlier load finishes late.
+- Opening a local replay clears the previous hosted replay from the address.
+- Memory case summaries use the same valid deck pairs for the two means and the mean difference.
+- Historical estimates use recordings with matching output limits, thinking settings and prompt digests.
 
 ## [0.1.1] - 2026-11-02
 

@@ -1229,6 +1229,19 @@
           "title": "Engine Version",
           "type": "string"
         },
+        "events_hash": {
+          "anyOf": [
+            {
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Events Hash"
+        },
         "git_commit": {
           "anyOf": [
             {

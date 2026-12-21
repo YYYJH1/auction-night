@@ -20,7 +20,7 @@ from typer.testing import CliRunner
 
 import auction_night.cli as cli
 from auction_night.cli import app
-from auction_night.contracts import Replay
+from auction_night.contracts import Replay, sha256_digest
 
 COMMANDS = ["run", "replay", "play", "simulate", "estimate", "season", "export", "show"]
 
@@ -868,7 +868,35 @@ def test_export_writes_replay_json_next_to_the_log(night_copy: Path) -> None:
     replay = Replay.model_validate_json(text)
     assert replay.night.id == "mock-0001" and replay.night.ranked
     assert replay.manifest.git_commit is None and replay.manifest.revealed_seed is None
+    assert replay.manifest.events_hash == sha256_digest((night_copy / "events.jsonl").read_bytes())
     assert not (night_copy / "replay.json.part").exists()
+
+
+def test_rerunning_a_night_warns_when_its_replay_belongs_to_the_previous_log(
+    night_copy: Path, tmp_path: Path
+) -> None:
+    exported = runner.invoke(app, export_args(night_copy, "--no-git"))
+    assert exported.exit_code == 0, exported.output
+    target = night_copy / "replay.json"
+    previous = target.read_bytes()
+    unchanged = runner.invoke(app, run_args(night_copy, "--overwrite"))
+    assert unchanged.exit_code == 0, unchanged.output
+    assert "could not be matched" not in unchanged.output
+
+    changed = tmp_path / "changed.yaml"
+    changed.write_text(
+        MOCK_CONFIG.read_text(encoding="utf-8").replace("mock-0001", "mock-0002", 1),
+        encoding="utf-8",
+    )
+    rerun = runner.invoke(app, run_args(night_copy, "--overwrite", config=changed))
+    assert rerun.exit_code == 0, rerun.output
+    assert f"{target} could not be matched" in rerun.output
+    assert "auction-night export" in rerun.output
+    assert target.read_bytes() == previous
+
+    refreshed = runner.invoke(app, export_args(night_copy, "--no-git"))
+    assert refreshed.exit_code == 0, refreshed.output
+    assert Replay.model_validate_json(target.read_bytes()).night.id == "mock-0002"
 
 
 def test_export_takes_the_configuration_saved_by_run_or_the_one_it_is_given(

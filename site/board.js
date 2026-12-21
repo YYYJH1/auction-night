@@ -1,14 +1,15 @@
-// The leaderboard of the season: reading seasons/s1/leaderboard.json, checking its shape and
-// turning its numbers into the text of the table. No DOM here, and nothing throws: a file that
-// cannot be read or does not look like a leaderboard gives {ok: false, reason}.
+// Read the season index and the selected leaderboard. A file that cannot be read or does not
+// have the expected shape gives {ok: false, reason}.
 
-export const BOARD_URL = 'seasons/s1/leaderboard.json';
+export const INDEX_URL = 'seasons/index.json';
 
 const SCHEMA = 'auction-night/leaderboard@1';
+const INDEX_SCHEMA = 'auction-night/season-index@1';
 const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const MINUS = '\u2212'; // a real minus sign lines up with the digits of a column of figures
 const MAX_ENTRIES = 64;
-const MAX_NIGHTS = 64;
+const isId = (value) => typeof value === 'string' && ID.test(value);
+const badShape = () => ({ ok: false, reason: 'shape' });
 
 /**
  * Thousandths as a decimal with one place: 23667 is "23.7", and a negative number gets a minus
@@ -35,10 +36,14 @@ const isName = (x) => typeof x === 'string' && x.length > 0 && x.length <= 80;
 
 function parseEntry(raw) {
   if (typeof raw !== 'object' || raw === null) return null;
-  const { entry, label, kind, rank, nights, mean_milli: mean, abstain_rate_milli: abstain } = raw;
+  const { entry, label, kind, rank, nights, mean_milli: mean, abstain_rate_milli: abstain,
+    rank_low: low = null, rank_high: high = null } = raw;
   if (!isName(entry) || !isName(label) || (kind !== 'model' && kind !== 'bot')) return null;
   if (!isInteger(rank) || rank < 1 || !isInteger(nights) || nights < 0) return null;
-  if (!isInteger(mean) || !isInteger(abstain) || abstain < 0 || abstain > 1000) return null;
+  if (!isInteger(mean)) return null;
+  if (abstain !== null && (!isInteger(abstain) || abstain < 0 || abstain > 1000)) return null;
+  const hasInterval = low !== null || high !== null;
+  if (hasInterval && (!isInteger(low) || !isInteger(high) || low < 1 || high < low)) return null;
   return {
     id: entry,
     label,
@@ -47,8 +52,18 @@ function parseEntry(raw) {
     nights,
     mean: tenthsText(mean),
     sign: Math.sign(mean),
-    abstain: percentText(abstain),
+    abstain: abstain === null ? '—' : percentText(abstain),
+    interval: hasInterval ? `${low}–${high}` : null,
   };
+}
+
+/** Selectable seasons, in display order, and the one to open on first visit. */
+export function parseIndex(raw) {
+  if (raw?.schema !== INDEX_SCHEMA || !Array.isArray(raw.seasons)) return badShape();
+  const seasons = raw.seasons;
+  if (!seasons.every(isId) || new Set(seasons).size !== seasons.length) return badShape();
+  if (!seasons.includes(raw.default)) return badShape();
+  return { ok: true, seasons, defaultSeason: raw.default };
 }
 
 /**
@@ -56,24 +71,33 @@ function parseEntry(raw) {
  * rows in the order of the file, and the ids of the nights.
  */
 export function parseBoard(raw) {
-  const no = (reason) => ({ ok: false, reason });
-  if (typeof raw !== 'object' || raw === null || raw.schema !== SCHEMA) return no('shape');
+  if (raw?.schema !== SCHEMA) return badShape();
   const seasonId = raw.season?.id;
-  if (typeof seasonId !== 'string' || !ID.test(seasonId)) return no('shape');
-  if (!Array.isArray(raw.entries) || raw.entries.length === 0 || raw.entries.length > MAX_ENTRIES) return no('shape');
-  if (!Array.isArray(raw.nights) || raw.nights.length === 0 || raw.nights.length > MAX_NIGHTS) return no('shape');
+  if (!isId(seasonId)) return badShape();
+  if (!Array.isArray(raw.entries) || raw.entries.length === 0 || raw.entries.length > MAX_ENTRIES) return badShape();
+  if (!Array.isArray(raw.nights) || raw.nights.length === 0) return badShape();
   const rows = raw.entries.map(parseEntry);
-  if (rows.includes(null)) return no('shape');
-  const nights = raw.nights.map((night) => night?.night);
-  if (!nights.every((id) => typeof id === 'string' && ID.test(id))) return no('shape');
-  return { ok: true, seasonId, rows, nights };
+  if (rows.includes(null)) return badShape();
+  const nights = raw.nights.map((night) => ({ id: night?.night, deck: night?.deck ?? null }));
+  if (!nights.every(({ id, deck }) => isId(id) && (deck === null || isId(deck)))) return badShape();
+  if (new Set(nights.map(({ id }) => id)).size !== nights.length) return badShape();
+  const decks = [...new Set(nights.map(({ deck }) => deck).filter((deck) => deck !== null))];
+  const facts = Array.isArray(raw.season.decks) ? raw.season.decks : [];
+  const incomplete = facts.filter((deck) => deck?.complete === false && decks.includes(deck.deck))
+    .map((deck) => ({
+      id: deck.deck,
+      missing: Array.isArray(deck.missing_rotations)
+        ? deck.missing_rotations.filter((r) => isInteger(r) && r >= 0 && r < 8)
+        : [],
+    }));
+  return { ok: true, seasonId, rows, nights, decks, incomplete };
 }
 
 /**
  * Fetch and check the leaderboard. `fetchFn` is the browser's fetch, passed in so that tests can
  * stand in for it. The reason of a failure is network, status, json or shape.
  */
-export async function loadBoard(fetchFn, url = BOARD_URL) {
+async function loadJson(fetchFn, url, parse) {
   let response;
   try {
     response = await fetchFn(url, { credentials: 'omit', cache: 'no-cache', referrerPolicy: 'no-referrer' });
@@ -87,5 +111,15 @@ export async function loadBoard(fetchFn, url = BOARD_URL) {
   } catch {
     return { ok: false, reason: 'json' };
   }
-  return parseBoard(raw);
+  return parse(raw);
+}
+
+export function loadIndex(fetchFn) {
+  return loadJson(fetchFn, INDEX_URL, parseIndex);
+}
+
+export async function loadBoard(fetchFn, seasonId) {
+  if (!isId(seasonId)) return badShape();
+  const board = await loadJson(fetchFn, `seasons/${seasonId}/leaderboard.json`, parseBoard);
+  return board.ok && board.seasonId !== seasonId ? badShape() : board;
 }

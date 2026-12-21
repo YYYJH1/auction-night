@@ -4,7 +4,7 @@
 // become a script, an address on another site or an inline style. The helpers take the document
 // as an argument so that tests can run them against a stand-in.
 
-const TAGS = new Set(['a', 'div', 'li', 'p', 'span', 'strong', 'table', 'tbody', 'td', 'th', 'thead', 'tr', 'ul']);
+const TAGS = new Set(['a', 'div', 'li', 'option', 'p', 'span', 'strong', 'table', 'tbody', 'td', 'th', 'thead', 'tr', 'ul']);
 
 /** The addresses that a link of the page may have: the replay page with a replay of this site, or the repository. */
 export const HREF_PATTERN =
@@ -14,6 +14,7 @@ const PATTERNS = {
   class: /^[A-Za-z_][\w-]*( [A-Za-z_][\w-]*)*$/,
   href: HREF_PATTERN,
   scope: /^(?:col|row)$/,
+  value: /^(?:[A-Za-z0-9][A-Za-z0-9_-]{0,63})?$/,
   role: /^(?:status|list)$/,
   'aria-labelledby': /^[A-Za-z][\w-]{0,63}$/,
   lang: /^[a-z]{2,3}(?:-[A-Z]{2})?$/,

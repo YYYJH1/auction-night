@@ -5,8 +5,7 @@
   What it shows, in this order
     the title, a one-line description and the GIF of lot 5 of the demo night;
     "Start here": three links into the replay page (that lot, the three-minute version, the awards);
-    season s1: the leaderboard, read when the page opens from seasons/s1/leaderboard.json, a line
-      on why it has no rank intervals, and a card for each of the six nights;
+    the selected season: its leaderboard and replay cards, with a deck filter for multiple decks;
     how to run a night yourself, and the footer with the repository and the license.
   The page is in Chinese and in English, with the language buttons in the top right corner. It
   opens in the language that the reader chose before, else in the first language of the browser
@@ -24,7 +23,7 @@
 
   Layout of the folder site/
     strings.js    every fixed text in both languages, and the choice of the language
-    board.js      reading and checking the leaderboard file, and the text of its numbers
+    board.js      reading and checking the season index and leaderboard, and formatting its numbers
     dom.js        building elements: text as text nodes, tags, attributes and links on a list
     page.js       putting a language into this page, and drawing the leaderboard and the cards
     main.js       wiring: the stored language, the language buttons, the fetch
@@ -96,13 +95,25 @@
 
       <section class="block" aria-labelledby="season-title">
         <h2 id="season-title" data-i18n="season.title"></h2>
-        <p data-i18n="season.intro"></p>
+        <label class="filter-select" id="season-filter" hidden>
+          <span data-i18n="season.choose"></span>
+          <select id="select-season"></select>
+        </label>
+        <p id="season-summary" class="note" hidden></p>
+        <p id="rotation-progress" class="note" role="status" hidden></p>
         <h3 id="board-title" data-i18n="season.boardTitle"></h3>
         <p class="note" id="board-note" data-i18n="season.boardNote" hidden></p>
         <div class="board-wrap" id="board"></div>
-        <p class="note" id="board-foot" hidden><span data-i18n="season.oneDeck"></span> <a data-href="link.seasons" data-i18n="season.more"></a></p>
+        <p class="note" id="board-foot" hidden>
+          <span id="board-interval-note"></span>
+          <a id="season-notes" data-href="link.seasons" data-i18n="season.more"></a>
+        </p>
         <div id="nights-block" hidden>
           <h3 data-i18n="season.nightsTitle"></h3>
+          <label class="filter-select" id="deck-filter" hidden>
+            <span data-i18n="season.deck"></span>
+            <select id="select-deck"></select>
+          </label>
           <ul class="cards" id="nights"></ul>
         </div>
       </section>

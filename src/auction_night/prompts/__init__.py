@@ -116,3 +116,8 @@ def templates_digest(lang: str = DEFAULT_LANG, *groups: str) -> str:
     :meth:`TemplateSet.digest_with`.
     """
     return load_templates(lang).digest_with(*groups)
+
+
+def seat_templates_digest(lang: str, memory: str) -> str:
+    """Hash the bidder templates, including the active memory prompts."""
+    return templates_digest(lang, "memory") if memory != "off" else templates_digest(lang)

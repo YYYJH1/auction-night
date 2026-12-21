@@ -12,7 +12,7 @@ import test from 'node:test';
 
 import { parseReplay } from '../../viewer/lib/load.js';
 import { parseHash, replayParam, resolveReplayUrl } from '../../viewer/lib/route.js';
-import { BOARD_URL, loadBoard, parseBoard, percentText, replayHref, tenthsText } from '../../site/board.js';
+import { INDEX_URL, loadBoard, loadIndex, parseBoard, parseIndex, percentText, replayHref, tenthsText } from '../../site/board.js';
 import { HREF_PATTERN } from '../../site/dom.js';
 import { LANGS, nameOf, pickLanguage, STR, textOf } from '../../site/strings.js';
 import { answer, INDEX, read, seasonTable } from './landing_harness.js';
@@ -266,7 +266,8 @@ test('the leaderboard file gives eight rows in its order, and the six nights', (
   assert.deepEqual(board.rows.map((row) => row.rank), [1, 2, 3, 4, 5, 6, 7, 8]);
   assert.deepEqual(board.rows.map((row) => row.kind), ['model', 'model', 'model', 'model', 'model', 'model', 'bot', 'bot']);
   assert.deepEqual(board.rows.slice(6).map((row) => row.id), ['bot:truthful', 'bot:economist']);
-  assert.deepEqual(board.nights, ['s1-d01-r0', 's1-d01-r1', 's1-d01-r2', 's1-d01-r3', 's1-d01-r4', 's1-d01-r5']);
+  assert.deepEqual(board.nights.map(({ id }) => id), ['s1-d01-r0', 's1-d01-r1', 's1-d01-r2', 's1-d01-r3', 's1-d01-r4', 's1-d01-r5']);
+  assert.deepEqual(board.decks, ['d01']);
 });
 
 test('the table of the page says what the table in docs/seasons.md and in docs/seasons_zh.md says', () => {
@@ -310,6 +311,7 @@ test('a file that is not the leaderboard of a season is refused, whatever is wro
     ['a mean that is not a whole number', (raw) => (raw.entries[0].mean_milli = 32.5)],
     ['a mean that is not a number', (raw) => (raw.entries[0].mean_milli = '32500')],
     ['a rate above a thousand', (raw) => (raw.entries[0].abstain_rate_milli = 1001)],
+    ['a reversed rank interval', (raw) => Object.assign(raw.entries[0], { rank_low: 2, rank_high: 1 })],
     ['no nights', (raw) => (raw.nights = [])],
     ['a night with a path in its id', (raw) => (raw.nights[0].night = '../../x')],
     ['a night with a query in its id', (raw) => (raw.nights[0].night = 'a?b=c')],
@@ -322,21 +324,46 @@ test('a file that is not the leaderboard of a season is refused, whatever is wro
   for (const raw of [null, undefined, 'text', 7, [], {}]) assert.equal(parseBoard(raw).ok, false);
 });
 
+test('the season index names each published leaderboard and has a valid default', async () => {
+  const raw = JSON.parse(read(INDEX_URL));
+  const index = await loadIndex(answer.json(raw));
+  assert.equal(index.ok, true);
+  assert.ok(index.seasons.includes(index.defaultSeason));
+  const published = readdirSync(join(REPO, 'seasons'))
+    .filter((id) => existsSync(join(REPO, 'seasons', id, 'leaderboard.json')));
+  assert.deepEqual([...index.seasons].sort(), published.sort());
+  for (const id of index.seasons) {
+    const board = parseBoard(JSON.parse(read(`seasons/${id}/leaderboard.json`)));
+    assert.equal(board.seasonId, id);
+    for (const night of board.nights) {
+      const href = replayHref(id, night.id);
+      const param = replayParam(new URL(href, 'http://example.test/index.html').search);
+      const target = resolveReplayUrl(param, 'http://example.test/viewer/index.html');
+      assert.equal(target.ok, true, href);
+      const replay = parseReplay(read(new URL(target.url).pathname.slice(1)));
+      assert.equal(replay.night.id, night.id, href);
+      assert.equal(replay.night.season_id, id, href);
+      assert.equal(replay.night.deck_id ?? null, night.deck, href);
+    }
+  }
+  assert.equal(parseIndex({ ...raw, default: 'missing' }).ok, false);
+  assert.equal(parseIndex({ ...raw, seasons: [raw.default, raw.default] }).ok, false);
+});
+
 test('loading asks for one file of the site and says why it failed when it cannot be read', async () => {
   const asked = [];
   const respond = answer.json(leaderboard);
   const ok = await loadBoard(async (url, options) => {
     asked.push([url, options]);
     return respond(url, options);
-  });
+  }, 's1');
   assert.equal(ok.ok, true);
-  assert.deepEqual(asked, [[BOARD_URL, { credentials: 'omit', cache: 'no-cache', referrerPolicy: 'no-referrer' }]]);
-  assert.equal(BOARD_URL, 'seasons/s1/leaderboard.json');
-  assert.ok(existsSync(join(REPO, BOARD_URL)));
-  assert.deepEqual(await loadBoard(answer.network()), { ok: false, reason: 'network' });
-  assert.deepEqual(await loadBoard(answer.status(404)), { ok: false, reason: 'status' });
-  assert.deepEqual(await loadBoard(answer.garbage()), { ok: false, reason: 'json' });
-  assert.deepEqual(await loadBoard(answer.json({ schema: 'something else' })), { ok: false, reason: 'shape' });
+  assert.deepEqual(asked, [['seasons/s1/leaderboard.json', { credentials: 'omit', cache: 'no-cache', referrerPolicy: 'no-referrer' }]]);
+  assert.deepEqual(await loadBoard(answer.network(), 's1'), { ok: false, reason: 'network' });
+  assert.deepEqual(await loadBoard(answer.status(404), 's1'), { ok: false, reason: 'status' });
+  assert.deepEqual(await loadBoard(answer.garbage(), 's1'), { ok: false, reason: 'json' });
+  assert.deepEqual(await loadBoard(answer.json({ schema: 'something else' }), 's1'), { ok: false, reason: 'shape' });
+  assert.deepEqual(await loadBoard(answer.json(leaderboard), 's2'), { ok: false, reason: 'shape' });
 });
 
 // ------------------------------------------------------------------------ the style sheet
@@ -414,7 +441,7 @@ test('on a phone, a short window and any screen used with a finger, controls are
   const wide = touch.filter((rule) => /min-width:\s*44px/.test(rule.body)).flatMap((rule) => rule.selectors);
   for (const selector of ['.lang-btn', '.btn', '.card', '.foot a']) assert.ok(high.includes(selector), `${selector} is 44 px high`);
   for (const selector of ['.lang-btn', '.btn']) assert.ok(wide.includes(selector), `${selector} is 44 px wide`);
-  assert.match(css, /a:focus-visible,\s*button:focus-visible\s*\{\s*outline:\s*2px solid var\(--accent\)/);
+  assert.match(css, /a:focus-visible,\s*button:focus-visible,\s*\.filter-select select:focus-visible\s*\{\s*outline:\s*2px solid var\(--accent\)/);
 });
 
 test('long text breaks instead of widening the page, and a Chinese heading of the table stays whole', () => {

@@ -181,6 +181,7 @@ NON_TEXT_FIELDS: Final[frozenset[tuple[str, str]]] = frozenset(
         ("PredictionItem", "claim"),
         ("Usage", "by_role"),
         ("Manifest", "config_hash"),
+        ("Manifest", "events_hash"),
         ("Manifest", "prompt_template_version"),
         ("Manifest", "prompt_hash"),
         ("Manifest", "tool_schema_hash"),

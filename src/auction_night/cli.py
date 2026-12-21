@@ -29,6 +29,7 @@ writes no file.
 import os
 from decimal import Decimal
 from pathlib import Path
+from shlex import quote
 from typing import NoReturn
 
 import typer
@@ -41,6 +42,29 @@ app = typer.Typer(
 )
 
 REPLAY_FILE = "replay.json"  # what `export` writes, in the run directory unless told otherwise
+
+
+def _warn_stale_replay(directory: Path) -> None:
+    """Point out a replay that cannot be matched to the log just written."""
+    from auction_night.contracts.events import sha256_digest
+    from auction_night.contracts.replay import Replay
+    from auction_night.llm.nightrun import EVENTS_FILE
+
+    target = directory / REPLAY_FILE
+    if not target.is_file():
+        return
+    try:
+        manifest = Replay.model_validate_json(target.read_bytes()).manifest
+        if manifest.events_hash == sha256_digest((directory / EVENTS_FILE).read_bytes()):
+            return
+    except (OSError, ValueError):
+        pass
+    command = f"auction-night export {quote(str(directory))}"
+    typer.echo(
+        f"warning: {target} could not be matched to the current events.jsonl. Refresh it with "
+        f"`{command}`.",
+        err=True,
+    )
 
 
 @app.command()
@@ -108,6 +132,7 @@ def run(
         typer.echo(line)
     typer.echo(f"saved the configuration as {out / CONFIG_FILE}")
     typer.echo(f"wrote {out / EVENTS_FILE} and {out / CALLS_FILE}")
+    _warn_stale_replay(out)
 
 
 @app.command()
@@ -256,6 +281,7 @@ def play(
             typer.echo(line)
     typer.echo(f"saved the configuration as {out / CONFIG_FILE}")
     typer.echo(f"wrote {out / EVENTS_FILE}, {out / CALLS_FILE} and {out / HUMAN_FILE}")
+    _warn_stale_replay(out)
 
 
 @app.command()
@@ -380,6 +406,9 @@ def estimate(
     nights: int = typer.Option(
         1, "--nights", min=1, help="Multiply the totals over this many nights."
     ),
+    history: list[Path] | None = typer.Option(
+        None, "--history", help="Run directories or parent directories with recorded seat usage."
+    ),
     thinking_high: int = typer.Option(
         1000, "--thinking-high", min=0, help="Thinking tokens per call in the high estimate."
     ),
@@ -402,6 +431,7 @@ def estimate(
     from auction_night.contracts.config import load_config
     from auction_night.llm.accounting import (
         EstimateAssumptions,
+        EstimateHistoryError,
         PriceTable,
         estimate_night,
         format_estimate,
@@ -431,7 +461,12 @@ def estimate(
         thinking_tokens_high=thinking_high,
         anthropic_token_factor_high=Decimal(str(token_factor_high)),
     )
-    result = estimate_night(night_config, table, assumptions=assumptions, nights=nights)
+    try:
+        result = estimate_night(
+            night_config, table, assumptions=assumptions, nights=nights, history=history or ()
+        )
+    except EstimateHistoryError as exc:
+        _fail(str(exc))
     typer.echo(format_estimate(result))
 
 

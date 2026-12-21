@@ -116,7 +116,9 @@ from auction_night.contracts.events import (
     SeedCommitEvent,
     TalkEvent,
     canonical_json,
+    dumps_events,
     seed_commitment,
+    sha256_digest,
 )
 from auction_night.contracts.mechanism import BID_PHASES
 from auction_night.contracts.replay import (
@@ -152,7 +154,7 @@ from auction_night.llm.nightrun import (
     build_rig,
     first_difference,
 )
-from auction_night.prompts import load_templates, templates_digest
+from auction_night.prompts import load_templates, seat_templates_digest
 from auction_night.show.autoclear import auto_release
 from auction_night.show.awards import compute_awards
 from auction_night.show.clearance import Clearance, release
@@ -816,6 +818,7 @@ def _seed_fields(
 def _manifest(
     config: NightConfig,
     log: _Log,
+    events_hash: str,
     returned: Mapping[str, str],
     git: GitInfo,
     created_utc: str | None,
@@ -826,11 +829,11 @@ def _manifest(
 ) -> Manifest:
     lang = config.night.lang
     commitment, revealed = _seed_fields(config, log, reveal_seed)
-    groups = () if config.night.memory == "off" else ("memory",)
     return Manifest(
         config_hash=config_hash(config),
+        events_hash=events_hash,
         prompt_template_version=load_templates(lang).version,
-        prompt_hash=templates_digest(lang, *groups),
+        prompt_hash=seat_templates_digest(lang, config.night.memory),
         tool_schema_hash=act_tool_fingerprint(),
         engine_version=__version__,
         git_commit=git.commit,
@@ -914,6 +917,7 @@ def build_replay(
         manifest=_manifest(
             config,
             log,
+            sha256_digest(dumps_events(state.events)),
             returned,
             git or GitInfo(),
             created_utc,
@@ -1199,7 +1203,7 @@ def export_directory(
         )
     else:
         parts = parts_for(run.config, run.state, cards)
-    return export_replay(
+    exported = export_replay(
         run.config,
         run.state,
         host.block,
@@ -1213,3 +1217,10 @@ def export_directory(
         reveal_seed=reveal_seed,
         clearances=clearances,
     )
+    try:
+        current_hash = sha256_digest((directory / EVENTS_FILE).read_bytes())
+    except OSError as exc:
+        raise ExportError(f"cannot check {EVENTS_FILE} before publication: {exc}") from None
+    if current_hash != exported.replay.manifest.events_hash:
+        raise ExportError(f"{EVENTS_FILE} changed during export. Run export again.")
+    return exported

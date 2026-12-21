@@ -273,6 +273,11 @@ def replay_swapped(season: Season) -> None:
     (season.night(D1) / "replay.json").write_bytes((season.night(D2) / "replay.json").read_bytes())
 
 
+def log_bytes_changed(season: Season) -> None:
+    path = season.night(D1) / "events.jsonl"
+    path.write_bytes(path.read_bytes() + b"\n")
+
+
 # --------------------------------------------------------------------------------- the cases
 
 CASES: list[tuple[str, str, Callable[[Season], None], int, str]] = [
@@ -302,6 +307,7 @@ CASES: list[tuple[str, str, Callable[[Season], None], int, str]] = [
     ("log commit event, before the reveal", "mid", log_commit_event, 1, "events.jsonl carries"),
     ("log true value", "end", log_true_value, 1, "the true value at the hammer differs"),
     ("log without its commitment", "end", log_commit_event_cut_out, 2, "has seq"),
+    ("log digest changed", "mid", log_bytes_changed, 1, "events_hash different from events.jsonl"),
     ("log that is not JSON", "end", log_not_json, 2, "line 1 is not a valid event"),
     ("log of another night", "end", log_of_the_other_night, 1, "the files are not of one night"),
     ("config commitment", "end", config_commitment, 1, "config.yaml carries sha256:"),

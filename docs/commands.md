@@ -16,6 +16,18 @@
 | `show runs/night-01` | Calls the models of the show layer on a recorded night and records what they say. The host, the two judges and the content classifier work after the night, and `export` never calls them: when one of them is a model, `export` reads its answers from `host_calls.jsonl`, `judge_calls.jsonl` or `scan_calls.jsonl` in the run directory, and `show` writes those files. The night is played again from its cassette, so the seats call nothing, and a role that is a mock runs on the spot and leaves no file. The calls are priced from the price list, and `limits.max_cost_per_night_usd` also caps what the show layer may spend, on its own. If a model gets no answer or the cap stops the calls, nothing is written and the exit status is 1. A recording that already exists is refused unless `--overwrite` is given. |
 | `seeds` | Holds the seed commitments of a season. `seeds new` draws a secret seed for every deck and writes the commitments to publish before the season, with the seeds in a private file outside the repository. `seeds plan` writes the configuration of every night, `seeds env` prints the line that gives a night its seed, `seeds reveal` opens the commitments after the season, and `seeds verify --commitments seasons/s1/commitments.json --seeds seasons/s1/seeds.json seasons/s1` checks them against the nights and draws their cards again. The steps are described under Seed commitments in [TRANSPARENCY.md](../TRANSPARENCY.md). |
 
+For an estimate based on existing recordings, add `--history runs/local` to `estimate`. Repeat
+`--history` to use several run directories or parents. The command reads each run's configuration
+and cassette locally. It matches seat samples by model, vendor, endpoint kind, phase, memory,
+output limit, thinking settings and prompt digest. New cassettes record the prompt digest.
+Older cassettes can use it from an exported replay that matches the configuration. The report
+lists sample counts and uses the 50th and 90th percentiles of each token category.
+Samples use actions with complete usage, including their retries. Phases without matched
+samples and the show layer use the baseline assumptions.
+
+After an overwrite, `run` and `play` warn if the saved replay's log digest is missing or out of
+date. Run `export` again to refresh it.
+
 ## Development
 
 The checks are listed under Checks in [CONTRIBUTING.md](../CONTRIBUTING.md). The pictures of the READMEs and of [how-it-works.md](how-it-works.md) are built from `tools/readme_assets/`, whose [README](../tools/readme_assets/README.md) says how to make them again.
