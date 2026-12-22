@@ -126,6 +126,16 @@ test('lens on: every seat has a thought bubble with value, budget, mission and p
   assert.ok(!bot.includes('任务') && !bot.includes('计划'), 'a bot has neither');
 });
 
+test('lens on: in a night whose plans split the budget, the plan says what the seat kept for the lot', () => {
+  const raw = fixture(SEALED);
+  raw.manifest.prompt_template_version = 'zh-v2';
+  const { root, stage } = build(indexReplay(raw));
+  stage.render(4, true);
+  const first = text(all(root, '.thought.hole')[0]);
+  assert.ok(first.includes('计划 ★★★，留了 220'), first);
+  assert.ok(!text(root).includes('最多花'));
+});
+
 test('lens on: a blind box shows the appraisal', () => {
   const { root, stage } = build(sealed);
   stage.render(4, true);
@@ -158,7 +168,7 @@ test('lens off: no thought bubble, no private number, no monologue, no host line
         card.value === null ? null : card.valueKind === 'appraisal' ? STR.lens.appraisal(card.value) : STR.lens.value(card.value),
         card.budget === null ? null : STR.lens.budget(card.budget, card.remaining),
         card.mission?.text,
-        card.plan ? STR.lens.plan(card.plan.stars, card.plan.budget) : null,
+        card.plan ? STR.lens.plan(card.plan.stars, card.plan.budget, card.plan.split) : null,
         card.plan?.persona ? STR.lens.persona(card.plan.persona) : null,
       ].filter(Boolean);
       const spoken = sealed.lot(lotNo).talk.map((t) => t.text).join('\n');

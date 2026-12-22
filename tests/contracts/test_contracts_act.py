@@ -482,6 +482,31 @@ def test_context_narrows_the_ranges() -> None:
     }
 
 
+def test_a_plan_may_add_up_to_its_limit_and_no_more() -> None:
+    limit = ActContext(plan_limit=280)
+    at_limit = call("plan", plan_budget=[23] * 11 + [27])
+    assert validate_act(at_limit, "plan", limit) == []
+    (error,) = validate_act(call("plan", plan_budget=[23] * 11 + [28]), "plan", limit)
+    assert (error.field, error.code, error.message) == (
+        "plan_budget",
+        "over_budget",
+        "合计 281，预算 280",
+    )
+
+
+def test_a_plan_of_the_wrong_shape_is_told_only_that() -> None:
+    limit = ActContext(plan_limit=280)
+    (error,) = validate_act(call("plan", plan_budget=[100] * 11), "plan", limit)
+    assert (error.code, error.message) == ("out_of_range", "expected 12 entries")
+    (error,) = validate_act(call("plan", plan_budget=[-1] + [100] * 11), "plan", limit)
+    assert error.code == "out_of_range" and error.message.startswith("entries must lie in")
+
+
+def test_a_plan_is_added_up_only_when_there_is_a_limit() -> None:
+    assert ActContext().plan_limit is None
+    assert validate_act(call("plan", plan_budget=[1000] * 12), "plan") == []
+
+
 def test_extract_pledge_builds_the_public_record() -> None:
     assert extract_pledge(call("talk")) is None
     pledge = extract_pledge(call("talk", pledge_kind="max_bid", pledge_lot=4, pledge_amount=90))

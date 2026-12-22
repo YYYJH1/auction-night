@@ -71,7 +71,6 @@ from auction_night.llm.mock import MockModels, MockOptions
 from auction_night.llm.orchestrate import ModelRunner, NightSession, RunnerSettings
 from auction_night.llm.personas import PERSONAS
 from auction_night.llm.render import Persona, RenderSettings
-from auction_night.prompts import seat_templates_digest
 
 __all__ = [
     "CALLS_FILE",
@@ -184,8 +183,11 @@ def build_rig(
     """
     recording = cassette.mode == "record"
     the_deal = the_deal or deal(config)
+    templates = None if render_settings is None else render_settings.templates
     models = (
-        MockModels(config, the_deal, mock) if any(s.kind == "mock" for s in config.seats) else None
+        MockModels(config, the_deal, mock, templates=templates)
+        if any(s.kind == "mock" for s in config.seats)
+        else None
     )
     routes = {**llm_routes(config), **(models.routes if models else {})}
     driver = EngineDriver(
@@ -204,8 +206,12 @@ def build_rig(
     session = NightSession.open(config, cassette, prices=prices, settings=runner_settings)
     live: dict[str, LlmClient] = {}
     if recording:
-        if render_settings is not None and render_settings.memory != config.night.memory:
-            session.prompt_hash = seat_templates_digest(config.night.lang, render_settings.memory)
+        if render_settings is not None and (
+            render_settings.memory != config.night.memory
+            or render_settings.templates.version != config.night.prompt_version
+        ):
+            groups = ("memory",) if render_settings.memory != "off" else ()
+            session.prompt_hash = render_settings.templates.digest_with(*groups)
         live = dict(
             clients
             if clients is not None

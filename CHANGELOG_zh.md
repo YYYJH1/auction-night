@@ -4,6 +4,18 @@
 
 本项目所有值得注意的改动都列在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。项目遵循 [Semantic Versioning](https://semver.org/)。
 
+## [未发布]
+
+### 新增
+
+- **座位提示词的第二版。** `night.prompt_version: zh-v2` 把开场计划的金额定义为预算的分配，合计超过预算时让模型重写一次，并写明当晚按盈余加任务分排名。`zh-v2-plan` 和 `zh-v2-score` 各改一半。这样的计划在回放页和主持人读到的事实里写成给这件留了多少。默认仍是 `zh-v1`，录下的夜照样能重放。
+- **按档位设置托儿门槛。** `night.missions.shill_threshold` 可以写一个比率，也可以每个档位写一个。
+- **比较提示词写法的工具。** `tools/exp_plan.py` 写出六组配置，给出每副牌的发牌种子，并汇总各夜的结果。
+
+### 修复
+
+- `docs/case-memory_zh.md` 写明提示词怎么说明计划金额，以及小模型交出的计划是什么样子。
+
 ## [0.2.0] - 2026-12-22
 
 ### 新增

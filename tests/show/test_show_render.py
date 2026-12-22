@@ -93,6 +93,14 @@ def test_a_seat_that_bid_shows_its_cards_and_the_theory_columns() -> None:
     assert "｜".join(["- 3 号「选手3」", "预算余 300"]) in text
 
 
+def test_a_planned_amount_is_money_kept_for_the_lot_when_plans_split_the_budget() -> None:
+    lot = make_lot(seats=[seat_line(3, played=5, plan_stars=2, plan_budget=60)])
+    most, kept = render_lot(lot), render_lot(lot, split_plan=True)
+    assert "计划 2 星（打算最多花 60）" in most
+    assert "计划 2 星（给这件留了 60）" in kept
+    assert kept == most.replace("打算最多花 60", "给这件留了 60")
+
+
 def test_the_word_for_the_number_follows_the_format() -> None:
     assert "出价 5" in seat_text(make_lot(fmt="sealed_second", seats=[seat_line(1, played=5)]), 1)
     assert "出手价 5" in seat_text(make_lot(fmt="dutch", seats=[seat_line(1, played=5)]), 1)

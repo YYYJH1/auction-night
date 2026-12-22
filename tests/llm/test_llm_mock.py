@@ -167,6 +167,35 @@ def test_a_random_player_varies_but_always_the_same_way(config: NightConfig) -> 
     assert rounds == play_alone(config)  # nothing in the mock is drawn from a clock or a global
 
 
+def with_version(config: NightConfig, version: str) -> NightConfig:
+    night = config.night.model_copy(update={"prompt_version": version})
+    return config.model_copy(update={"night": night})
+
+
+@pytest.mark.parametrize("version", ["zh-v1", "zh-v2", "zh-v2-plan", "zh-v2-score"])
+def test_the_plans_split_the_budget_only_when_the_prompts_ask_for_it(
+    config: NightConfig, version: str
+) -> None:
+    the_deal = deal(config)
+    players = MockModels(with_version(config, version), the_deal).players
+    _, request = start(config, the_deal)
+    assert request is not None and request.phase == "plan"
+    for seat, player in players.items():
+        card = the_deal.card(seat)
+        answer = player.answer(request)
+        assert answer is not None and answer.budget_plan is not None
+        own = {lot: card.values.get(lot, card.signals.get(lot, 0)) for lot in range(1, 13)}
+        if version in ("zh-v2", "zh-v2-plan"):
+            left, expected = card.budget, {}
+            for lot in sorted(own, key=lambda n: (-own[n], n)):
+                expected[lot] = min(own[lot], left)
+                left -= expected[lot]
+            assert sum(answer.budget_plan) <= card.budget
+        else:
+            expected = {lot: min(value, card.budget) for lot, value in own.items()}
+        assert list(answer.budget_plan) == [expected[lot] for lot in range(1, 13)], seat
+
+
 def test_an_abstaining_seat_answers_nothing(config: NightConfig) -> None:
     the_deal = deal(config)
     player = replace(MockModels(config, the_deal).players[1], policy="abstain")
@@ -211,7 +240,26 @@ def test_a_fault_must_be_known_and_spoil_at_least_one_call() -> None:
         Fault("explode")  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="at least one"):
         Fault("prose", times=0)
-    assert len(FAULT_KINDS) == len(set(FAULT_KINDS)) == 13
+    assert len(FAULT_KINDS) == len(set(FAULT_KINDS)) == 14
+
+
+def test_the_over_budget_plan_fault_only_spoils_a_plan() -> None:
+    fault = Fault("plan_over_budget")
+    assert fault.applies(1, "plan", None) and not fault.applies(1, "sealed", 3)
+    assert not fault.applies(1, "talk", 3)
+    with pytest.raises(ValueError, match="only applies to the plan phase"):
+        Fault("plan_over_budget", phase="sealed")
+
+
+def test_the_over_budget_plan_fault_gives_every_lot_the_whole_budget(config: NightConfig) -> None:
+    rig, phase = first_call(config, faults=(Fault("plan_over_budget"),))
+    call = phase.calls[0]
+    args = parse_reply(
+        rig.clients[call.endpoint].complete(call.request, timeout_s=5).reply, call.ctx
+    )
+    assert args.ok and args.args is not None
+    budget = deal(config).budgets[call.seat]
+    assert args.args["plan_budget"] == [budget] * 12
 
 
 # ====================================================================================== the client

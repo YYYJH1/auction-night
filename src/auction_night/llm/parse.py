@@ -548,6 +548,7 @@ _CODE_TEXT: Final = {
     "out_of_range": "超出范围",
     "phase_mismatch": "与【现在要做】的阶段不符",
     "inconsistent_pledge": "誓约字段不一致",
+    "over_budget": "各件合计超过你的预算",
 }
 
 

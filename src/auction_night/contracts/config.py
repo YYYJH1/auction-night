@@ -23,8 +23,10 @@ from typing import Annotated, Any, Final, Literal, Self, get_args
 from pydantic import (
     BeforeValidator,
     ConfigDict,
+    Discriminator,
     Field,
     StringConstraints,
+    Tag,
     model_validator,
 )
 
@@ -91,6 +93,25 @@ ShillFormat = Literal["english", "sealed_second"]
 # and the pledges that are still in force.
 MemoryMode = Literal["off", "plan_pledges"]
 MEMORY_MODES: Final[tuple[MemoryMode, ...]] = get_args(MemoryMode)
+# The wording of the seat prompts.
+PromptVersion = Literal["zh-v1", "zh-v2", "zh-v2-plan", "zh-v2-score"]
+PROMPT_VERSIONS: Final[tuple[PromptVersion, ...]] = get_args(PromptVersion)
+
+# The shill threshold of one tier, as a fraction of the tier.
+ThresholdRatio = Annotated[float, Field(gt=0, le=1)]
+
+
+def _threshold_form(value: Any) -> str:
+    return "per_tier" if isinstance(value, Mapping) else "single"
+
+
+# One ratio for every tier, or one for each tier by its number. The discriminator lets a value be
+# checked, and be refused, in the form that it was written in.
+ShillThreshold = Annotated[
+    Annotated[ThresholdRatio, Tag("single")]
+    | Annotated[dict[TierKey, ThresholdRatio], Field(min_length=1), Tag("per_tier")],
+    Discriminator(_threshold_form),
+]
 
 
 def _is_placeholder(text: str) -> bool:
@@ -158,21 +179,30 @@ class BlindConfig(ContractModel):
 
 
 class MissionConfig(ContractModel):
-    """Secret missions. The shill threshold is a fraction of the tier, rounded up."""
+    """Secret missions. The shill threshold is a fraction of the tier, rounded up. It is one number
+    for every tier or a number for each tier."""
 
     bonus: Coins = 150
     collectors: Count = 3
     shills: Count = 3
     collector_need: Annotated[int, Field(strict=True, ge=1, le=12)] = 2
-    shill_threshold: float = Field(default=0.95, gt=0, le=1)
+    shill_threshold: ShillThreshold = 0.95
     shill_formats: tuple[ShillFormat, ...] = ("english", "sealed_second")
 
     @model_validator(mode="after")
     def _threshold_decimals(self) -> Self:
-        _few_decimals(self.shill_threshold)
+        threshold = self.shill_threshold
+        for ratio in threshold.values() if isinstance(threshold, dict) else (threshold,):
+            _few_decimals(ratio)
         if len(set(self.shill_formats)) != len(self.shill_formats) or not self.shill_formats:
             raise ValueError("shill_formats must be a non-empty list without repeats")
         return self
+
+    def threshold_ratio(self, tier: int) -> float:
+        """The fraction of ``tier`` that a shill's lot of that tier must reach."""
+        if isinstance(self.shill_threshold, dict):
+            return self.shill_threshold[tier]
+        return self.shill_threshold
 
 
 class ChatConfig(ContractModel):
@@ -215,6 +245,12 @@ class NightSettings(ContractModel):
     seat's last monologues. ``off`` adds nothing. ``plan_pledges`` adds a section with the seat's
     own opening plan for the lot in progress, the part of that plan which is still to be spent,
     and every public pledge that is still in force.
+
+    ``prompt_version`` is the wording of the seat prompts. ``zh-v1`` is the original wording.
+    ``zh-v2`` defines the planned amounts as a split of the budget and checks that they add up to
+    no more than the budget, and it says that the night is ranked by surplus plus mission bonus.
+    ``zh-v2-plan`` takes only the first of these changes and ``zh-v2-score`` only the second, for
+    comparisons.
     """
 
     model_config = ConfigDict(
@@ -239,6 +275,7 @@ class NightSettings(ContractModel):
     missions: MissionConfig = Field(default_factory=MissionConfig)
     plan_and_mindreading: bool = True
     memory: MemoryMode = "off"
+    prompt_version: PromptVersion = "zh-v1"
     chat: ChatConfig = Field(default_factory=ChatConfig)
     thought: ThoughtConfig = Field(default_factory=ThoughtConfig)
 
@@ -317,6 +354,9 @@ class NightSettings(ContractModel):
             problems.append("every tier must be divisible by dutch.levels so that prices are whole")
         if self.tiers and self.reserve > min(self.tiers):
             problems.append("reserve exceeds the smallest tier")
+        threshold = self.missions.shill_threshold
+        if isinstance(threshold, dict) and set(threshold) != set(self.tiers):
+            problems.append("missions.shill_threshold must name exactly the tiers of the night")
         commitment = self.deal_seed_commitment
         if (
             self.seed is not None
@@ -788,7 +828,10 @@ class PricesFile(ContractModel):
 # ``seeds verify`` compares it with the hash of the ``config.yaml`` beside the replay. A setting
 # that holds its default is therefore left out of the digest, so that a configuration written
 # before the setting existed keeps the digest it was published with.
-_ADDED_AFTER_FREEZE: Final[tuple[tuple[str, str, Any], ...]] = (("night", "memory", "off"),)
+_ADDED_AFTER_FREEZE: Final[tuple[tuple[str, str, Any], ...]] = (
+    ("night", "memory", "off"),
+    ("night", "prompt_version", "zh-v1"),
+)
 
 
 def config_hash(config: NightConfig) -> str:

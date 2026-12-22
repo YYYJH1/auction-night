@@ -4,6 +4,18 @@
 
 All notable changes to this project are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **A second version of the seat prompts.** With `night.prompt_version: zh-v2` the opening plan splits the budget over the lots, and a plan that adds up to more than the budget goes back to the model once. The prompt also says that the night ranks by surplus plus mission bonus. `zh-v2-plan` and `zh-v2-score` change one half each. For a plan of this kind the replay page and the host's facts say how much the seat kept for the lot. The default stays `zh-v1`, and recorded nights replay unchanged.
+- **A shill threshold per tier.** `night.missions.shill_threshold` takes one ratio for all tiers or one for each.
+- **A tool to compare prompt versions.** `tools/exp_plan.py` writes the configurations of six groups, gives the deal seed of each deck and summarises the nights.
+
+### Fixed
+
+- `docs/case-memory.md` says what the prompt tells a seat about the amounts of its plan, and what the plans of the small model look like.
+
 ## [0.2.0] - 2026-12-22
 
 ### Added

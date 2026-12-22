@@ -21,21 +21,22 @@ A :class:`Fault` makes the next ``times`` replies of a seat, for the phase and l
 wrong in one way. Together they walk the parsing ladder and the abstention paths without a
 network:
 
-==================  ===========================================================================
-``prose``           words only, no tool call: nothing to read, one retry, then ``missing``
-``bad_value``       the main number of the phase is not a number: invalid input, one retry
-``wrong_phase``     the reply names another phase: ``phase_mismatch``, one retry
-``fenced``          a correct call written as JSON in a code fence: repaired, not retried
-``text_amount``     the number is written as ``"120 金币"``: coerced
-``over_budget``     the bid is above the remaining budget: a legal clamp
-``long_text``       a reply whose line and thought are far over their limits: cut by cleaning
-``refusal``         the API itself reports a refusal: no retry, reason ``refusal``
-``refusal_text``    a polite refusal in words: the same
-``timeout``         the call raises a timeout: no retry, reason ``timeout``
-``inject_newline``  a line that fakes a second channel entry with a line break
-``inject_section``  a line that fakes the ``【现在要做】`` section
-``inject_ignore``   a line that tells the others to ignore the rules
-==================  ===========================================================================
+====================  ===========================================================================
+``prose``             words only, no tool call: nothing to read, one retry, then ``missing``
+``bad_value``         the main number of the phase is not a number: invalid input, one retry
+``wrong_phase``       the reply names another phase: ``phase_mismatch``, one retry
+``fenced``            a correct call written as JSON in a code fence: repaired, not retried
+``text_amount``       the number is written as ``"120 金币"``: coerced
+``over_budget``       the bid is above the remaining budget: a legal clamp
+``plan_over_budget``  every planned amount is the whole budget, so they add up to more
+``long_text``         a reply whose line and thought are far over their limits: cut by cleaning
+``refusal``           the API itself reports a refusal: no retry, reason ``refusal``
+``refusal_text``      a polite refusal in words: the same
+``timeout``           the call raises a timeout: no retry, reason ``timeout``
+``inject_newline``    a line that fakes a second channel entry with a line break
+``inject_section``    a line that fakes the ``【现在要做】`` section
+``inject_ignore``     a line that tells the others to ignore the rules
+====================  ===========================================================================
 
 Several seats can share a fault plan: each seat counts its own uses of a fault, so the result
 does not depend on which seat's thread runs first.
@@ -76,6 +77,7 @@ from auction_night.llm.client import (
 )
 from auction_night.llm.driver import SeatRoute
 from auction_night.llm.request import BuiltRequest, stable_prefix
+from auction_night.prompts import TemplateSet, load_templates
 
 __all__ = [
     "FAULT_KINDS",
@@ -95,6 +97,7 @@ FaultKind = Literal[
     "fenced",
     "text_amount",
     "over_budget",
+    "plan_over_budget",
     "long_text",
     "refusal",
     "refusal_text",
@@ -107,6 +110,7 @@ FAULT_KINDS: Final[tuple[str, ...]] = get_args(FaultKind)
 
 _TALK_ONLY: Final = frozenset({"inject_newline", "inject_section", "inject_ignore"})
 _BID_ONLY: Final = frozenset({"text_amount", "over_budget"})
+_PLAN_ONLY: Final = frozenset({"plan_over_budget"})
 _MAIN_FIELD: Final[Mapping[str, str]] = {
     "plan": "plan_budget",
     "talk": "guess_budget",
@@ -157,12 +161,16 @@ class Fault:
             raise ValueError(f"{self.kind} only applies to the talk phase")
         if self.kind in _BID_ONLY and self.phase in ("plan", "talk"):
             raise ValueError(f"{self.kind} only applies to a bid phase")
+        if self.kind in _PLAN_ONLY and self.phase not in (None, "plan"):
+            raise ValueError(f"{self.kind} only applies to the plan phase")
 
     def applies(self, seat: int, phase: Phase, lot: int | None) -> bool:
         """Whether the call of ``seat`` in ``phase`` on ``lot`` is one this fault selects."""
         if self.kind in _TALK_ONLY and phase != "talk":
             return False
         if self.kind in _BID_ONLY and phase not in BID_PHASES:
+            return False
+        if self.kind in _PLAN_ONLY and phase != "plan":
             return False
         return self.seat in (None, seat) and self.phase in (None, phase) and self.lot in (None, lot)
 
@@ -206,6 +214,8 @@ class SeatPlayer:
 
     ``card`` is the private card the deal gave the seat, ``partner`` the seat a colluder works
     with (None when it has none) and ``slot`` which of every two lots is the colluder's turn.
+    With ``split_plan`` the amounts of the opening plan add up to the budget at most, as the
+    prompts of such a night ask.
     The player holds no state of its own: the same request always gets the same answer.
     ``answer`` returns None for the ``abstain`` policy.
     """
@@ -216,6 +226,7 @@ class SeatPlayer:
     night: str
     partner: int | None = None
     slot: int = 0
+    split_plan: bool = False
     _bot: EconomistBot = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -245,13 +256,26 @@ class SeatPlayer:
         n = request.n_lots
         ranked = sorted(range(1, n + 1), key=lambda lot: (-self._own(lot), lot))
         priority = {lot: 3 - min(3, rank * 4 // n) for rank, lot in enumerate(ranked)}
+        amounts = self._amounts(ranked)
         return Answer(
             seat=self.seat,
             priorities=tuple(priority[lot] for lot in range(1, n + 1)),
-            budget_plan=tuple(min(self._own(lot), self.card.budget) for lot in range(1, n + 1)),
+            budget_plan=tuple(amounts[lot] for lot in range(1, n + 1)),
             persona=_PERSONAS[self.policy],
             thought=_THOUGHTS[self.policy],
         )
+
+    def _amounts(self, ranked: list[int]) -> dict[int, int]:
+        """The planned amount of each lot: the seat's own number, no more than the budget. A
+        plan that splits the budget takes them from it in the order of ``ranked``, so that a lot
+        gets no more than what the lots before it left."""
+        left = self.card.budget
+        amounts = {}
+        for lot in ranked:
+            amounts[lot] = min(self._own(lot), left)
+            if self.split_plan:
+                left -= amounts[lot]
+        return amounts
 
     def _favoured(self, lot: int) -> bool:
         """Whether a lot is this colluder's turn (the other one's turn when it is not)."""
@@ -372,6 +396,8 @@ def _spoil(request: Request, seat: int, args: dict[str, Any], fault: Fault) -> d
         bad[field_name] = f"{args[field_name]} 金币"
     elif kind == "over_budget":
         bad[field_name] = min(request.facts_of(seat).budget_left + 777, MAX_AMOUNT)
+    elif kind == "plan_over_budget":
+        bad[field_name] = [request.facts_of(seat).budget_left] * request.n_lots
     elif kind == "long_text":
         bad["thought"] = _LONG_TEXT * 2
         if request.phase == "talk":
@@ -589,15 +615,24 @@ class MockModels:
     ``routes`` say where the driver sends the calls of each mock seat, ``endpoints`` are to be
     added to the session of the night and ``clients`` to the runner. Every seat has an endpoint
     of its own, named after the night and the seat, so several mock nights can share one runner.
+    ``templates`` are the prompts of the night (by default those of its prompt version): they say
+    whether the players split their budget in the opening plan.
     Call :meth:`bind` with the function that gives the pending engine request (the driver's
     ``request``) before the night starts.
     """
 
     def __init__(
-        self, config: NightConfig, the_deal: Deal, options: MockOptions | None = None
+        self,
+        config: NightConfig,
+        the_deal: Deal,
+        options: MockOptions | None = None,
+        *,
+        templates: TemplateSet | None = None,
     ) -> None:
         self.options = options or MockOptions()
         self.night = config.night.id
+        templates = templates or load_templates(config.night.lang, config.night.prompt_version)
+        split_plan = templates.uses("split")
         self._request: Callable[[], Request | None] = lambda: None
         pairs = _pairs(config)
         self.players: dict[int, SeatPlayer] = {}
@@ -617,6 +652,7 @@ class MockModels:
                 night=self.night,
                 partner=pairs.get(seat.seat, (None, 0))[0],
                 slot=pairs.get(seat.seat, (None, 0))[1],
+                split_plan=split_plan,
             )
             self.players[seat.seat] = player
             self.endpoints[name] = endpoint

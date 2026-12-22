@@ -72,3 +72,22 @@ donts = '''【不要做的事】
 
 reply = '''【怎么回复】
 每次只调用一次 act 工具。当次要填哪些字段写在消息最后的【现在要做】里，用不到的字段填 null。不要输出工具以外的内容。'''
+
+# Texts of the prompt versions after the first. The split_ keys define the planned amounts as a
+# split of the budget, and the total_ keys say that the night is ranked by surplus plus mission
+# bonus. A version uses one group or both (prompts.VERSION_GROUPS), and the digest of the
+# templates leaves out the texts that its version does not use.
+
+split_plan = '''【开场计划与读心】
+开场时你要私下交一份作战计划：每件拍品的重视程度（0 到 3）、给每件留多少金币、你在频道里打算表现成什么样。留给各件的金币从你的预算里分，加起来不超过预算，不争的填 0。{all_pay}每次喊话时，系统会指定一位对手，请你猜它现在还剩多少预算。计划和猜测都只在终场后公开给观众。'''
+
+split_plan_all_pay = '''全员付费的件没拍到也要付钱，要争就把这笔钱算进去。'''
+
+total_score = '''【怎么算分】
+你的盈余 = 你拍到的拍品对你的价值之和 − 你付出的全部金币。没花完的预算不计分，也不带到下一晚。'''
+
+total_score_mission = '''今晚按总分排名，总分 = 盈余 + 任务分。完成秘密任务得 {bonus} 分，与 {bonus} 金币的盈余等值。'''
+
+total_score_plain = '''今晚按盈余排名。'''
+
+total_persona = '''【你的人设】{name}：{description}。人设只影响说话的语气，目标仍然是总分。'''

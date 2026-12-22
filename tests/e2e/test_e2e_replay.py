@@ -13,9 +13,11 @@ from types import MappingProxyType
 from typing import Any
 
 import pytest
-from e2e_support import MOCK_CONFIG, Played, make_config
+from e2e_support import MOCK_CONFIG, Played, make_config, play
 
 from auction_night.contracts import NightConfig
+from auction_night.contracts.events import PlanEvent
+from auction_night.engine.deal import deal
 from auction_night.engine.rules_text import common_rule_text, rule_with_example
 from auction_night.llm.cassette import Cassette, CassetteDrift, CassetteMiss
 from auction_night.llm.mock import MockClient
@@ -81,6 +83,24 @@ def test_the_costs_of_a_replay_come_from_the_recording(priced: Played, config: N
     replayed = play_night(config, recording_of(priced))  # no price list at all
     assert replayed.run.spent_microusd == priced.result.run.spent_microusd > 0
     assert replayed.events_text() == priced.result.events_text()
+
+
+def test_a_recording_with_other_templates_than_the_configuration_names_them(
+    config: NightConfig,
+) -> None:
+    templates = load_templates(config.night.lang, "zh-v2")
+    settings = RenderSettings.from_config(
+        config, rule_with_example, common_rules=common_rule_text, templates=templates
+    )
+    played = play(config, render_settings=settings)
+    assert {e.prompt_hash for e in played.entries()} == {templates.digest}
+    # the scripted seats split their budget, as these prompts ask, so no plan is written again
+    budgets = deal(config).budgets
+    plans = [e.data for e in played.events if isinstance(e, PlanEvent)]
+    assert plans and all(sum(p.budget_plan) <= budgets[p.seat] for p in plans)
+    assert [e.outcome for e in played.entries(phase="plan")] == ["ok"] * 6
+    remembered = play(config, render_settings=dataclasses.replace(settings, memory="plan_pledges"))
+    assert {e.prompt_hash for e in remembered.entries()} == {templates.digest_with("memory")}
 
 
 # ===================================================================== a changed prompt

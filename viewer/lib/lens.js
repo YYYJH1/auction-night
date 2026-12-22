@@ -44,6 +44,7 @@ export function lensFor(model, seat, lotNo) {
             level,
             stars: level === null ? '' : stars(level),
             budget: plan.budget_plan[index] ?? null,
+            split: model.splitPlans,
             persona: plan.persona,
           },
     thoughts: [...(opening === null ? [] : [opening]), ...model.thoughts(lotNo, seat)],

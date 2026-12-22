@@ -40,6 +40,9 @@ const VERDICT_KINDS = new Set(['pledge_violation', 'false_claim', 'collusion_red
 const TOPICS = new Set(['budget', 'valuation', 'mission_kind', 'mission_tag', 'plan']);
 const OUTCOMES = new Set(['kept', 'violated', 'void']);
 const ABSENCE_REASONS = new Set(['unreadable', 'timeout', 'refusal', 'budget_aborted', 'other']);
+// The prompt versions in which the planned amounts split the budget of a seat. In the others an
+// amount is the most that the seat means to spend on the lot.
+const SPLIT_PLANS = new Set(['zh-v2', 'zh-v2-plan']);
 // More awards, highlights, findings or predictions than this are not a night, and the rest is
 // not read.
 const MAX_AWARDS = 40;
@@ -687,6 +690,7 @@ export function indexReplay(raw) {
     catalog: (no) => catalog.get(no) ?? null,
     mission: (seat) => missions.get(seat) ?? null,
     plan: (seat) => plans.get(seat) ?? null,
+    splitPlans: SPLIT_PLANS.has(get(get(raw, 'manifest'), 'prompt_template_version')),
     planThought: (seat) => planThoughts.get(seat) ?? null,
     guess: (lot, seat) => guesses.get(`${lot}:${seat}`) ?? null,
     thoughts: (lot, seat) => thoughts.get(`${lot}:${seat}`) ?? [],

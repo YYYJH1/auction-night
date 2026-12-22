@@ -550,6 +550,7 @@ class NightEstimate:
     scan_texts: int = 0
     rates: Mapping[str, ExchangeRate] = field(default_factory=dict)
     memory: str = "off"
+    prompt_version: str = "zh-v1"
     history_requested: bool = False
     history_samples: Mapping[tuple[str, str, str], int] = field(default_factory=dict)
 
@@ -678,7 +679,9 @@ def _observed_usage(
         if not path.is_dir():
             raise EstimateHistoryError(f"not a history directory: {path}")
         directories.update(cassette.parent.resolve() for cassette in path.rglob("calls.jsonl"))
-    prompt_hash = seat_templates_digest(config.night.lang, config.night.memory)
+    prompt_hash = seat_templates_digest(
+        config.night.lang, config.night.memory, config.night.prompt_version
+    )
     samples: dict[tuple[_HistoryProfile, str], list[Usage]] = {}
     for directory in sorted(directories):
         snapshot = directory / "config.yaml"
@@ -687,6 +690,8 @@ def _observed_usage(
         try:
             recorded = load_config(snapshot)
             if recorded.night.memory != config.night.memory:
+                continue
+            if recorded.night.prompt_version != config.night.prompt_version:
                 continue
             profiles = {
                 seat.seat: profile
@@ -930,6 +935,7 @@ def estimate_night(
         scan_texts=texts,
         rates=dict(prices.rates),
         memory=config.night.memory,
+        prompt_version=config.night.prompt_version,
         history_requested=bool(history),
         history_samples=sample_counts,
     )
@@ -1121,8 +1127,12 @@ def format_estimate(estimate: NightEstimate) -> str:
     parts = ", ".join(f"{name} {_number(n)}" for name, n in estimate.breakdown.items() if n)
     per_seat = sum(estimate.breakdown.values(), Fraction(0))
     out.append(f"Calls per model seat and night: {_number(per_seat)} ({parts})")
-    if seats and (estimate.memory != "off" or estimate.history_requested):
+    memory_told = bool(seats) and (estimate.memory != "off" or estimate.history_requested)
+    if memory_told:
         out.append(f"Seat memory: {estimate.memory}")
+    if seats and (estimate.prompt_version != "zh-v1" or estimate.history_requested):
+        out.append(f"Seat prompts: {estimate.prompt_version}")
+    if memory_told:
         if estimate.history_samples:
             out.append("Recorded seat usage (50th and 90th percentiles per token category):")
             for (model, endpoint, phase), samples in sorted(estimate.history_samples.items()):

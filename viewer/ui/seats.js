@@ -20,7 +20,7 @@ function buildHole(doc, card) {
   if (card.budget !== null) lines.push(line(doc, 'th-budget', STR.lens.budget(card.budget, card.remaining)));
   if (card.mission !== null) lines.push(line(doc, 'th-mission', card.mission.text));
   if (card.plan !== null) {
-    lines.push(line(doc, 'th-plan', STR.lens.plan(card.plan.stars, card.plan.budget)));
+    lines.push(line(doc, 'th-plan', STR.lens.plan(card.plan.stars, card.plan.budget, card.plan.split)));
     if (card.plan.persona) lines.push(line(doc, 'th-persona', STR.lens.persona(card.plan.persona)));
   }
   for (const thought of card.thoughts.filter((t) => t.phase === 'plan')) {

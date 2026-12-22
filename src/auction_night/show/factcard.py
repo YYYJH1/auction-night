@@ -61,6 +61,7 @@ from auction_night.engine.deal import Deal, blind_bounds
 from auction_night.engine.muted import Muted, muted_actions
 from auction_night.engine.night import GuessTruth, NightState
 from auction_night.engine.rules_text import rule_text
+from auction_night.prompts import load_templates
 from auction_night.show.candidates import find_candidates
 from auction_night.show.cards import (
     ActionLine,
@@ -734,9 +735,11 @@ def build_fact_cards(
     report = reconcile(lots)
     lesson = select_lesson(lots, equivalence=equivalence)
     night = _night_data(ctx, lots, pledges, lesson, report)
+    settings = state.config.night
+    split_plan = load_templates(settings.lang, settings.prompt_version).uses("split")
 
     def lot_card(data: LotData) -> FactCard:
-        text = render_lot(data)
+        text = render_lot(data, split_plan=split_plan)
         return FactCard("lot", data.lot, data, text, lot_headline(data), number_keys(text))
 
     text = _render_night(night)

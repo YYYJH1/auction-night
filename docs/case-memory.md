@@ -45,7 +45,7 @@ All 60 nights finished, and one of 8,479 replies could not be parsed.
 - With its plan in view, the model paid above its own plan less often, by about five points. The interval reaches zero, so 30 decks do not settle the effect.
 - Surplus, bidding on the lots it ranked high and the missions did not move in a way these nights can tell apart.
 - The model wrote about half again as many output tokens with the memory on, which is far more than the length of the section it read.
-- With this model the plan is the weaker link. The prompt asks for twelve integers and does not say what they stand for. In all 360 plans of the evaluation the amounts add up to more than the seat's budget, 6.45 times the budget at the median, so they read as a cap for each lot and not as a split of the budget. The pledge half of the memory went untested, because the model made no pledge in the evaluation nights. All of this comes from one small model in every model seat, and says nothing yet about larger models or mixed tables.
+- With this model the plan is the weaker link. The prompt asks for the most the seat means to spend on each lot and does not relate the amounts to the budget. In all 360 plans of the evaluation the amounts add up to more than the seat's budget, 6.43 times the budget at the median. 295 of the plans are twelve times 150, whatever the lots are worth to the seat, and for those plans paying above the plan means paying more than 150. The pledge half of the memory went untested, because the model made no pledge in the evaluation nights. All of this comes from one small model in every model seat, and says nothing yet about larger models or mixed tables.
 
 ## Reproduce
 

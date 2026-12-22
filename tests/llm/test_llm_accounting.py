@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 from sdk_fakes import (
     FIXED_TIME,
     REPO,
@@ -139,6 +140,59 @@ def test_history_keeps_memory_modes_apart_and_counts_metered_retries(tmp_path: P
     fallback = estimate_night(limited, PriceTable(), history=[memory_dir])
     assert not fallback.history_samples
     assert fallback.seats == estimate_night(limited, PriceTable()).seats
+
+
+def test_history_keeps_prompt_versions_apart(tmp_path: Path) -> None:
+    source = REPO / "configs" / "night_local.yaml"
+    plain = load_config(source)
+    assert plain.night.prompt_version == "zh-v1"
+
+    def write_history(name: str, version: str, tokens: int) -> Path:
+        path = tmp_path / name
+        path.mkdir()
+        raw = yaml.safe_load(source.read_text(encoding="utf-8"))
+        raw["night"]["prompt_version"] = version
+        (path / "config.yaml").write_text(yaml.safe_dump(raw, allow_unicode=True), encoding="utf-8")
+        cassette = Cassette.record(path / "calls.jsonl")
+        cassette.commit(
+            [
+                CassetteEntry(
+                    key=CallKey(plain.night.id, 1, "talk", 1, 1, 1),
+                    role="seat:1",
+                    kind="openai_compatible",
+                    model="qwen3-4b",
+                    request_hash="sha256:" + "a" * 64,
+                    request={"max_tokens": 2048},
+                    outcome="ok",
+                    usage=Usage(output_tokens=tokens).as_dict(),
+                    prompt_hash=seat_templates_digest(plain.night.lang, "off", version),
+                )
+            ]
+        )
+        return path
+
+    write_history("first", "zh-v1", 10)
+    write_history("second", "zh-v2", 40)
+    key = ("qwen3-4b", "openai_compatible", "talk")
+    night = plain.night.model_copy(update={"prompt_version": "zh-v2"})
+    second = plain.model_copy(update={"night": night})
+
+    for config, tokens in ((plain, 10), (second, 40)):
+        estimate = estimate_night(config, PriceTable(), history=[tmp_path])
+        assert estimate.history_samples == {key: 1}
+        base = estimate_night(config, PriceTable())
+        calls = config.night.n_lots  # one talk call per lot
+        measured = estimate.seats[0].low.output - base.seats[0].low.output
+        assert measured == calls * (tokens - base.assumptions.output_per_call)
+
+    third = plain.night.model_copy(update={"prompt_version": "zh-v2-score"})
+    other = plain.model_copy(update={"night": third})
+    assert not estimate_night(other, PriceTable(), history=[tmp_path]).history_samples
+
+    with_history = format_estimate(estimate_night(plain, PriceTable(), history=[tmp_path]))
+    assert "Seat memory: off\nSeat prompts: zh-v1\n" in with_history
+    assert "Seat prompts:" not in format_estimate(estimate_night(plain, PriceTable()))
+    assert "\nSeat prompts: zh-v2\n" in format_estimate(estimate_night(second, PriceTable()))
 
 
 # ==================================================================== the price list

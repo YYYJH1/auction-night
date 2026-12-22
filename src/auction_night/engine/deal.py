@@ -398,7 +398,9 @@ def _draw_missions(
             missions[seat] = ShillMission(
                 kind="shill",
                 lot=target,
-                threshold_price=shill_threshold(lots[target - 1].tier, rules.shill_threshold),
+                threshold_price=shill_threshold(
+                    lots[target - 1].tier, rules.threshold_ratio(lots[target - 1].tier)
+                ),
                 bonus=rules.bonus,
                 canary=canary,
             )

@@ -236,8 +236,8 @@ def test_replay_reports_a_cassette_that_no_longer_fits_the_prompts(
 
     from auction_night.prompts import load_templates
 
-    def edited(lang: str = "zh") -> object:
-        templates = load_templates(lang)
+    def edited(lang: str = "zh", version: str | None = None) -> object:
+        templates = load_templates(lang, version)
         texts = {**templates.texts, "system.donts": templates.texts["system.donts"] + "再加一句。"}
         return dataclasses.replace(templates, texts=MappingProxyType(texts))
 
@@ -1017,8 +1017,8 @@ def test_export_refuses_a_cassette_that_no_longer_fits_the_prompts(
 
     from auction_night.prompts import load_templates
 
-    def edited(lang: str = "zh") -> object:
-        templates = load_templates(lang)
+    def edited(lang: str = "zh", version: str | None = None) -> object:
+        templates = load_templates(lang, version)
         texts = {**templates.texts, "system.donts": templates.texts["system.donts"] + "再加一句。"}
         return dataclasses.replace(templates, texts=MappingProxyType(texts))
 

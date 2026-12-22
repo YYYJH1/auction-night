@@ -45,7 +45,7 @@
 
 | 部分 | 内容 |
 |---|---|
-| `night` | 夜号、发牌种子（内联，或来自环境变量）及其承诺、语言、模式（`plain` 或 `variety`）、各规则及每种规则的拍品数、标签、各档位的数量、预算、荷式的档数、英式的 theta、盲盒的先验和噪声、任务、`memory`（`off` 或 `plan_pledges`）、发言和内心独白的上限 |
+| `night` | 夜号、发牌种子（内联，或来自环境变量）及其承诺、语言、模式（`plain` 或 `variety`）、各规则及每种规则的拍品数、标签、各档位的数量、预算、荷式的档数、英式的 theta、盲盒的先验和噪声、任务、`memory`（`off` 或 `plan_pledges`）、`prompt_version`、发言和内心独白的上限 |
 | `season` | `single` 或 `rotation`、计划使用的各副牌及其种子承诺、这一夜用的那副牌和轮座序号、每家厂商的座位数上限 |
 | `seats` | 2 到 8 个座位。`llm`、`mock`（脚本策略）、`bot`（`truthful` 或 `economist`，带 `pacing`）或 `human`（最多一个）。模型座位可以指定人设，见“模式” |
 | `endpoints` | `anthropic` 或 `openai_compatible`、基础 URL 或保存它的变量名、保存密钥的变量名、工具选择、严格工具、速率限制、能力记录 |
@@ -61,6 +61,25 @@
 ### 记忆
 
 `night.memory` 取 `off`（默认）或 `plan_pledges`。取 `plan_pledges` 时，开场计划之后每个阶段里，模型座位的观察多出一节。这一节写着：该座位自己对进行中这件拍品的计划（重视程度和计划金额），进行中这件和之后各件的计划金额之和，以及仍然有效的每一条公开誓约，即涉及进行中这件或之后某件、而且那件还没落槌的誓约，并注明立誓的座位。计划只给它自己的座位看，誓约本来就是公开的。`memory` 为 `off` 时，`config_hash` 不含它，所以这个设置出现之前写下的配置，仍然保持它的回放所带的哈希；`manifest.prompt_hash` 只在开启它的一夜里才涵盖这一节的文字。
+
+### 提示词版本
+
+`night.prompt_version` 决定座位提示词的写法。
+
+| 取值 | 开场计划 | 计分 |
+|---|---|---|
+| `zh-v1`（默认） | 每件打算最多花多少 | 赛季主榜按盈余排名，任务分另记一张榜 |
+| `zh-v2` | 把预算分到各件，程序检查合计 | 当晚按盈余加任务分排名 |
+| `zh-v2-plan` | 同 `zh-v2` | 同 `zh-v1` |
+| `zh-v2-score` | 同 `zh-v1` | 同 `zh-v2` |
+
+后两个取值各改一半，用来做对照。计划金额是预算的分配时，如果合计超过该座位发到的预算，系统会要求模型重写，次数由 `limits.syntax_retries` 决定。最后一次仍然超过，这个座位就没有计划。`memory` 取 `plan_pledges` 时，观察里多出的一节会写明：给进行中这件留了多少，给后面各件共留了多少，还剩多少预算，以及不动后面的钱时这件最多能出多少。这些数只供参考，引擎仍然只把出价夹取到剩余预算。
+
+`manifest.prompt_template_version` 记下这个取值，`manifest.prompt_hash` 涵盖实际使用的文字。取 `zh-v1` 时，`config_hash` 不含这个设置，所以早先写下的配置，哈希不变。
+
+### 托儿门槛
+
+`night.missions.shill_threshold` 可以写一个比率，例如 `0.95`，各档位共用。也可以按档位分别写，例如 `{100: 0.98, 200: 0.95, 400: 0.75}`，这时键必须恰好是这一夜的各个档位。托儿的指定拍品要达到的价格，是这个比率乘以那件的档位，向上取整。
 
 ### 发牌种子
 
@@ -186,7 +205,7 @@ N 号座位的提示词只用 `public` 和 `seat:N` 事件构建。`visible_to(v
 
 * `act_tool_anthropic()` 返回 `{name, description, strict: true, input_schema}`，用 `anyOf` 写法。
 * `act_tool_openai(strict=...)` 返回 chat-completions 的格式，带 `parameters` 和类型数组。
-* `validate_act(args, phase, ctx)` 按阶段表检查一个已解析的字典，返回 `FieldError(field, code, message)` 的列表，其中 code 取 `missing_required`、`wrong_type`、`out_of_range`、`phase_mismatch` 和 `inconsistent_pledge`。阶段用不到的字段会被忽略。高于预算的出价不算错误，因为引擎会把它夹取到预算。把回复变成这种字典的解析阶梯在 `src/auction_night/llm/parse.py`。
+* `validate_act(args, phase, ctx)` 按阶段表检查一个已解析的字典，返回 `FieldError(field, code, message)` 的列表，其中 code 取 `missing_required`、`wrong_type`、`out_of_range`、`phase_mismatch`、`inconsistent_pledge` 和 `over_budget`。阶段用不到的字段会被忽略。高于预算的出价不算错误，因为引擎会把它夹取到预算。`over_budget` 只针对开场计划，表示各件金额的合计超过 `ctx.plan_limit`。只有计划金额是预算的分配时，才会设置这个上限。把回复变成这种字典的解析阶梯在 `src/auction_night/llm/parse.py`。
 
 Anthropic 关于严格工具调用的文档，在受支持的 schema 特性里列出了 `anyOf` 和 null。文档没有提到 `["integer", "null"]` 这样的类型数组。所以 Anthropic 的导出使用 `anyOf`。如果某个端点拒绝它，`act_tool_anthropic("type_array")` 给出另一种写法，其余一概不动。兼容 OpenAI 的端点的严格模式因端点而异，`act_tool_openai(nullable_style="any_of")` 也能在那里给出第一种写法。
 

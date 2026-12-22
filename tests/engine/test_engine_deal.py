@@ -94,7 +94,8 @@ def check_deal(d: Deal, config: NightConfig) -> None:
     for m in shills:
         lot = d.lot(m.lot)
         assert lot.format in rules.shill_formats
-        assert m.threshold_price == math.ceil(Fraction(str(rules.shill_threshold)) * lot.tier)
+        ratio = rules.threshold_ratio(lot.tier)
+        assert m.threshold_price == math.ceil(Fraction(str(ratio)) * lot.tier)
         assert m.bonus == rules.bonus
     canaries = [m.canary for m in d.missions.values()]
     assert len(set(canaries)) == len(canaries)
@@ -282,6 +283,30 @@ def test_mission_rules_only_move_the_missions() -> None:
             assert mission.lot == a.missions[seat].lot
             assert mission.threshold_price == -(-9 * b.lot(mission.lot).tier // 10)
         assert mission.canary == a.missions[seat].canary
+
+
+def test_a_threshold_for_each_tier_only_moves_the_thresholds() -> None:
+    graded = {100: 0.98, 200: 0.95, 400: 0.75}
+    other = config_with(lambda raw: raw["night"]["missions"].update(shill_threshold=graded))
+    rules = other.night.missions
+    prices = [shill_threshold(tier, rules.threshold_ratio(tier)) for tier in (100, 200, 400)]
+    assert prices == [98, 190, 300]
+    seen: set[int] = set()
+    for seed in ("indep", "graded-1", "graded-2", "graded-3"):
+        a, b = deal(CONFIG, seed=seed), deal(other, seed=seed)
+        assert (a.n_seats, a.budgets, a.lots) == (b.n_seats, b.budgets, b.lots)
+        check_deal(b, other)
+        assert a.missions.keys() == b.missions.keys()
+        for seat, mission in b.missions.items():
+            if isinstance(mission, ShillMission):
+                tier = b.lot(mission.lot).tier
+                seen.add(tier)
+                assert mission.threshold_price == {100: 98, 200: 190, 400: 300}[tier]
+                mission = mission.model_copy(
+                    update={"threshold_price": a.missions[seat].threshold_price}
+                )
+            assert mission == a.missions[seat]
+    assert seen == {100, 200, 400}, "every tier had a shill's lot"
 
 
 def test_reserve_only_moves_the_reserve() -> None:

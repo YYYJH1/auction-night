@@ -12,7 +12,9 @@ cannot reach it. Two texts are produced:
   instruction for the phase that is asked now. With ``night.memory`` on it also holds the seat's
   own opening plan and the public pledges that are still in force (:func:`_memory_block`).
 
-The templates are plain data in ``auction_night/prompts/zh``. Rule texts come from an injected
+The templates are plain data in ``auction_night/prompts/zh``. The version of the template set
+(``night.prompt_version``) decides the wording of the score, the persona, the plan and its
+reminder (:meth:`~auction_night.prompts.TemplateSet.uses`). Rule texts come from an injected
 callable (``RenderSettings.rules_text``), because they are generated from the mechanism
 definitions elsewhere. Text that models wrote (chat, thoughts) is cleaned again and shown as a
 quoted JSON string literal, so it cannot forge a line or a section of the prompt.
@@ -125,7 +127,7 @@ class RenderSettings:
             blind_noise=night.blind.noise,
             mindreading=night.plan_and_mindreading,
             memory=night.memory,
-            templates=templates or load_templates(night.lang),
+            templates=templates or load_templates(night.lang, night.prompt_version),
         )
 
 
@@ -310,10 +312,27 @@ def _roster(texts: TemplateSet, data: NightStartData) -> str:
 
 
 def _score_block(texts: TemplateSet, data: NightStartData) -> list[str]:
+    missions = data.collectors + data.shills > 0
+    if texts.uses("total"):
+        ranking = (
+            texts.format("system.total_score_mission", bonus=data.mission_bonus)
+            if missions
+            else texts.get("system.total_score_plain")
+        )
+        return [texts.get("system.total_score"), ranking]
     lines = [texts.get("system.score")]
-    if data.collectors + data.shills > 0:
+    if missions:
         lines.append(texts.format("system.score_mission", bonus=data.mission_bonus))
     return lines
+
+
+def _plan_rules(texts: TemplateSet, data: NightStartData) -> str:
+    """The paragraph about the opening plan and the reading of rivals."""
+    if not texts.uses("split"):
+        return texts.get("system.plan")
+    all_pay = "all_pay" in _formats_in_play(data)
+    note = texts.get("system.split_plan_all_pay") if all_pay else ""
+    return texts.format("system.split_plan", all_pay=note)
 
 
 def _common_block(settings: RenderSettings, data: NightStartData) -> list[str]:
@@ -465,7 +484,7 @@ def render_system(
         blocks.append(
             [
                 texts.format(
-                    "system.persona",
+                    "system.total_persona" if texts.uses("total") else "system.persona",
                     name=clean_label(persona.name).text,
                     description=description,
                 )
@@ -477,7 +496,7 @@ def render_system(
         [texts.format("system.channel", say_max=limits.say)],
     ]
     if settings.mindreading:
-        blocks.append([texts.get("system.plan")])
+        blocks.append([_plan_rules(texts, data)])
     blocks += [
         [texts.format("system.thought", thought_max=limits.thought)],
         [texts.get("system.donts")],
@@ -659,6 +678,24 @@ def _live_pledges(view: SeatView, lot: int) -> list[tuple[TalkEvent, Pledge]]:
     return sorted(found, key=lambda item: (item[1].lot, item[0].seq))
 
 
+def _split_memory_line(
+    view: SeatView, texts: TemplateSet, plan: PlanData, lot: int, later: int
+) -> str:
+    """The reminder of a plan that splits the budget: what the seat set aside for the lot in
+    progress and for the lots after it (``later``), and what that leaves it for this lot."""
+    line = texts.format(
+        "observe.split_memory_plan",
+        lot=lot,
+        priority=plan.priorities[lot - 1],
+        budget=plan.budget_plan[lot - 1],
+        later=later,
+    )
+    left = view.left
+    if left >= later:
+        return line + texts.format("observe.split_memory_room", left=left, cap=left - later)
+    return line + texts.format("observe.split_memory_short", left=left, short=later - left)
+
+
 def _memory_block(view: SeatView, texts: TemplateSet, lot: int) -> str:
     """The section of ``night.memory = "plan_pledges"``: what the seat planned for the lot in
     progress, how much of the plan is still to be spent, and the pledges in force.
@@ -666,8 +703,11 @@ def _memory_block(view: SeatView, texts: TemplateSet, lot: int) -> str:
     The plan is the seat's own and nobody else's. The pledges were made in public, so every seat
     may be told all of them, and each is listed with who made it. The part of the plan that is
     still to be spent is the sum of the planned amounts of the lots whose hammer has not fallen,
-    the lot in progress included. A seat that was asked for a plan and handed in none is told so.
-    A seat that was never asked, in a night without the plan phase, is told nothing about a plan.
+    the lot in progress included. With a version that splits the budget the lot in progress is
+    left out of that sum, and the seat is told how much it can bid without touching the rest, or
+    how far it is short (:func:`_split_memory_line`). A seat that was asked for a plan and handed
+    in none is told so. A seat that was never asked, in a night without the plan phase, is told
+    nothing about a plan.
     """
     lines = [texts.get("observe.memory_head")]
     plan = _own_plan(view)
@@ -677,19 +717,23 @@ def _memory_block(view: SeatView, texts: TemplateSet, lot: int) -> str:
     elif lot <= len(plan.priorities):
         decided = _decided(view)
         ahead = [n for n in sorted(view.lots) if n not in decided and n <= len(plan.budget_plan)]
-        lines.append(
-            texts.format(
-                "observe.memory_plan",
-                lot=lot,
-                priority=plan.priorities[lot - 1],
-                budget=plan.budget_plan[lot - 1],
+        if texts.uses("split"):
+            later = sum(plan.budget_plan[n - 1] for n in ahead if n != lot)
+            lines.append(_split_memory_line(view, texts, plan, lot, later))
+        else:
+            lines.append(
+                texts.format(
+                    "observe.memory_plan",
+                    lot=lot,
+                    priority=plan.priorities[lot - 1],
+                    budget=plan.budget_plan[lot - 1],
+                )
             )
-        )
-        lines.append(
-            texts.format(
-                "observe.memory_plan_left", total=sum(plan.budget_plan[n - 1] for n in ahead)
+            lines.append(
+                texts.format(
+                    "observe.memory_plan_left", total=sum(plan.budget_plan[n - 1] for n in ahead)
+                )
             )
-        )
     lines.append(texts.get("observe.memory_pledges_head"))
     pledges = [
         texts.format(
@@ -755,7 +799,18 @@ def _instruction(
     texts = settings.templates
     limits = settings.limits
     if phase == "plan":
-        return texts.format("phase.plan", n_lots=view.night.data.n_lots, persona_max=limits.persona)
+        if not texts.uses("split"):
+            return texts.format(
+                "phase.plan", n_lots=view.night.data.n_lots, persona_max=limits.persona
+            )
+        deal = view.deal.data
+        return texts.format(
+            "phase.split_plan",
+            n_lots=view.night.data.n_lots,
+            budget=deal.budget,
+            mission="" if deal.mission is None else texts.get("phase.split_plan_mission"),
+            persona_max=limits.persona,
+        )
     if phase == "talk":
         key = "phase.talk" if settings.mindreading else "phase.talk_without_guess"
         return texts.format(key, say_max=limits.say)
@@ -922,12 +977,18 @@ def parse_context(
 
     Bid phases get the remaining budget (a bid above it is a legal clamp), an English revision
     also gets the current price (an exit price below it means leaving), and every phase gets the
-    ranges that the phase table checks.
+    ranges that the phase table checks. In the plan phase of a version that splits the budget the
+    planned amounts may add up to the dealt budget at most.
     """
     view = build_view(events, seat, as_of_seq)
     lot = view.current.lot if view.current is not None and phase != "plan" else None
+    split = phase == "plan" and settings.templates.uses("split")
     act = ActContext(
-        n_lots=view.night.data.n_lots, n_seats=len(view.seats), self_seat=seat, current_lot=lot
+        n_lots=view.night.data.n_lots,
+        n_seats=len(view.seats),
+        self_seat=seat,
+        current_lot=lot,
+        plan_limit=view.deal.data.budget if split else None,
     )
     price = None
     if phase == "english_revise" and view.current is not None:

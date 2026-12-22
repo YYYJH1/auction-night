@@ -4,7 +4,7 @@ import test from 'node:test';
 import { stars } from '../../viewer/lib/format.js';
 import { lensFor, missionText } from '../../viewer/lib/lens.js';
 import { STR } from '../../viewer/lib/strings.js';
-import { CLOCKS, modelOf, SEALED } from './helpers.js';
+import { CLOCKS, fixture, indexModel, modelOf, SEALED } from './helpers.js';
 
 const sealed = modelOf(SEALED);
 const clocks = modelOf(CLOCKS);
@@ -19,7 +19,13 @@ test('a player at the first lot: value, budget, mission, plan, opening and lot m
     kind: 'collector',
     text: '任务（收藏家）：拍到 1 件「海洋」标签的拍品',
   });
-  assert.deepEqual(card.plan, { level: 0, stars: '☆☆☆', budget: 0, persona: '低调的海洋爱好者，对别的都不感兴趣' });
+  assert.deepEqual(card.plan, {
+    level: 0,
+    stars: '☆☆☆',
+    budget: 0,
+    split: false,
+    persona: '低调的海洋爱好者，对别的都不感兴趣',
+  });
   assert.deepEqual(card.thoughts.map((t) => t.phase), ['plan', 'talk', 'sealed']);
   assert.deepEqual(card.thoughts.map((t) => t.text), [
     '海洋货在第四件，前面的预算要省着，别暴露目标。',
@@ -41,6 +47,21 @@ test('the plan of a lot is read at the lot position', () => {
   assert.equal(stars(3), '★★★');
   assert.equal(stars(0), '☆☆☆');
   assert.equal(stars(4), '');
+});
+
+test('a planned amount is worded as the prompts of the night worded it', () => {
+  const splitAt = (change) => {
+    const raw = fixture(SEALED);
+    change(raw);
+    return lensFor(indexModel(raw), 1, 4).plan.split;
+  };
+  for (const [version, split] of [['zh-v1', false], ['zh-v2', true], ['zh-v2-plan', true], ['zh-v2-score', false], [7, false]]) {
+    assert.equal(splitAt((raw) => { raw.manifest.prompt_template_version = version; }), split, String(version));
+  }
+  assert.equal(splitAt((raw) => { delete raw.manifest; }), false, 'a replay without a manifest');
+  assert.equal(STR.lens.plan('★★★', 220, false), '计划 ★★★，最多花 220');
+  assert.equal(STR.lens.plan('★★★', 220, true), '计划 ★★★，留了 220');
+  assert.equal(STR.lens.plan('', null, true), '');
 });
 
 test('a blind box shows the appraisal, not a value', () => {

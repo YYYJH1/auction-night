@@ -193,7 +193,12 @@ def act_tool_fingerprint() -> str:
 # ------------------------------------------------------------------------- validation
 
 ErrorCode = Literal[
-    "missing_required", "wrong_type", "out_of_range", "phase_mismatch", "inconsistent_pledge"
+    "missing_required",
+    "wrong_type",
+    "out_of_range",
+    "phase_mismatch",
+    "inconsistent_pledge",
+    "over_budget",
 ]
 
 
@@ -208,13 +213,18 @@ class FieldError:
 
 @dataclass(frozen=True)
 class ActContext:
-    """Facts the validator needs about the current call. All have safe defaults."""
+    """Facts the validator needs about the current call. All have safe defaults.
+
+    ``plan_limit`` is the most that the entries of ``plan_budget`` may add up to, or None when
+    they are not added up.
+    """
 
     n_lots: int = DEFAULT_LOTS
     n_seats: int = MAX_SEATS
     self_seat: int | None = None
     current_lot: int | None = None
     max_amount: int = MAX_AMOUNT
+    plan_limit: int | None = None
 
 
 def _is_int(value: Any) -> bool:
@@ -260,6 +270,10 @@ def _check_list(name: str, value: Any, ctx: ActContext) -> list[FieldError]:
     high = PRIORITY_MAX if name == "plan_priorities" else ctx.max_amount
     if any(not 0 <= item <= high for item in value):
         return [FieldError(name, "out_of_range", f"entries must lie in 0..{high}")]
+    if name == "plan_budget" and ctx.plan_limit is not None:
+        total = sum(value)
+        if total > ctx.plan_limit:
+            return [FieldError(name, "over_budget", f"合计 {total}，预算 {ctx.plan_limit}")]
     return []
 
 
@@ -291,8 +305,9 @@ def validate_act(
 
     Returns field errors in field order, or an empty list when the call is valid. Fields a
     phase does not use are ignored whatever they hold. A bid or exit price above the
-    remaining budget is not an error here: the engine clamps it. Strings are not
-    length-checked here: the sanitiser truncates them.
+    remaining budget is not an error here: the engine clamps it. A plan whose amounts add up
+    to more than ``ctx.plan_limit`` is one. Strings are not length-checked here: the sanitiser
+    truncates them.
     """
     if phase not in PHASE_TABLE:
         raise ValueError(f"unknown phase {phase!r}")

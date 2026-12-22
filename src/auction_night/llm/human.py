@@ -733,7 +733,7 @@ class HumanSeat:
         act, limits = turn.ctx.act, turn.ctx.limits
         n = act.n_lots
 
-        def numbers(high: int) -> Callable[[str], list[int] | None]:
+        def numbers(high: int, limit: int | None = None) -> Callable[[str], list[int] | None]:
             def parse(text: str) -> list[int] | None:
                 if not text.strip():
                     return None
@@ -741,6 +741,10 @@ class HumanSeat:
                 if found is None or len(found) != n or any(number > high for number in found):
                     raise _Retry(
                         f"请输入 {n} 个 0 到 {high} 的整数，用空格隔开；回车跳过整份计划。"
+                    )
+                if limit is not None and (total := sum(found)) > limit:
+                    raise _Retry(
+                        f"合计 {total}，超过你的预算 {limit}。请重新分配；回车跳过整份计划。"
                     )
                 return found
 
@@ -752,10 +756,13 @@ class HumanSeat:
         )
         if priorities is None:
             raise _Skipped
-        budget = phase_round.ask(
-            f"每件最多花多少（{n} 个整数，空格隔开；回车 = 跳过计划）> ",
-            numbers(turn.ctx.act.max_amount),
+        limit = act.plan_limit
+        question = (
+            f"每件最多花多少（{n} 个整数，空格隔开；回车 = 跳过计划）> "
+            if limit is None
+            else f"给每件留多少金币（{n} 个整数，合计不超过 {limit}，空格隔开；回车 = 跳过计划）> "
         )
+        budget = phase_round.ask(question, numbers(turn.ctx.act.max_amount, limit))
         if budget is None:
             raise _Skipped
         said = phase_round.ask(
@@ -788,10 +795,15 @@ def hint_for(turn: HumanTurn, limit_s: float | None) -> str:
     left = ctx.budget_left
     phase = turn.phase
     if phase == "plan":
-        n = ctx.act.n_lots
+        n, limit = ctx.act.n_lots, ctx.act.plan_limit
+        amounts = (
+            f"每件最多花多少（{n} 个整数）"
+            if limit is None
+            else f"给每件留多少金币（{n} 个整数，合计不超过 {limit}）"
+        )
         text = (
-            f"依次填三项：每件的重视程度（{n} 个 0 到 {PRIORITY_MAX} 的整数）、每件最多花多少"
-            f"（{n} 个整数）、一行人设。前两项直接回车就是跳过整份计划。"
+            f"依次填三项：每件的重视程度（{n} 个 0 到 {PRIORITY_MAX} 的整数）、{amounts}"
+            "、一行人设。前两项直接回车就是跳过整份计划。"
         )
     elif phase == "talk":
         if turn.guess_target is None:

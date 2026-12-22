@@ -14,8 +14,11 @@ from e2e_support import MODEL_SEATS, Played, make_config, play
 
 from auction_night.contracts import NightConfig
 from auction_night.contracts.events import NightStartEvent, PlanEvent, TalkEvent
+from auction_night.engine.deal import deal
 from auction_night.llm.cassette import Cassette, CassetteDrift, CassetteEntry
+from auction_night.llm.mock import Fault
 from auction_night.llm.nightrun import play_night
+from auction_night.prompts import seat_templates_digest
 
 HEAD = "【你的开场计划与仍然有效的誓约】"
 PLEDGES = "仍然有效的誓约（公开，涉及本件和之后的拍品）："
@@ -149,3 +152,80 @@ def test_the_setting_changes_what_a_seat_is_shown_and_not_what_the_engine_does(
     assert [message_of(e) for e in remembering.entries()] != [
         message_of(e) for e in night.entries()
     ]
+
+
+# ========================================================== night.prompt_version = zh-v2
+
+NO_PLAN = "你没有交开场计划。"
+
+
+@pytest.fixture(scope="module")
+def split_config() -> NightConfig:
+    return make_config(night={"memory": "plan_pledges", "prompt_version": "zh-v2"})
+
+
+@pytest.fixture(scope="module")
+def splitting(split_config: NightConfig) -> Played:
+    """The night with a split budget in which seat 2 writes one plan over its budget and seat 3
+    writes two."""
+    faults = (Fault("plan_over_budget", seat=2), Fault("plan_over_budget", seat=3, times=2))
+    return play(split_config, faults=faults)
+
+
+def test_a_plan_over_the_budget_is_written_again_and_the_second_one_counts(
+    splitting: Played, split_config: NightConfig
+) -> None:
+    budgets = deal(split_config).budgets
+    plans = {e.data.seat: e.data for e in splitting.events if isinstance(e, PlanEvent)}
+    assert set(plans) == set(MODEL_SEATS) - {3}
+    for seat, plan in plans.items():
+        assert sum(plan.budget_plan) <= budgets[seat], seat
+    first, second = splitting.entries(seat=2, phase="plan")
+    assert [first.outcome, second.outcome] == ["parse_failed", "ok"]
+    told = f"各件合计超过你的预算（合计 {12 * budgets[2]}，预算 {budgets[2]}）"
+    assert told in str(second.request["messages"][2]["content"])
+    for entry in splitting.entries(phase="plan"):
+        budget = budgets[entry.key.seat]
+        assert f"合计不超过 {budget}" in message_of(entry)
+
+
+def test_a_seat_whose_second_plan_is_over_the_budget_too_has_none(splitting: Played) -> None:
+    entries = splitting.entries(seat=3, phase="plan")
+    assert [e.outcome for e in entries] == ["parse_failed", "parse_failed"]
+    (action,) = splitting.actions(seat=3, phase="plan")
+    assert (action.data.status, action.data.reason, action.data.attempts) == (
+        "abstain",
+        "parse_failed",
+        2,
+    )
+    repairs = splitting.repairs(seat=3, phase="plan")
+    assert len(repairs) == 2
+    assert all("invalid=plan_budget:over_budget" in r.data.detail for r in repairs)
+    later = [e for e in splitting.entries(seat=3) if e.key.phase != "plan"]
+    assert later and all(section_of(e)[1] == NO_PLAN for e in later)
+
+
+def test_the_reminder_of_a_split_budget_is_one_line(splitting: Played) -> None:
+    entry = next(e for e in splitting.entries(seat=2) if e.key.phase != "plan")
+    lines = section_of(entry)
+    assert lines[1].startswith(f"你的开场计划，第 {entry.key.lot} 件：")
+    assert "后面各件共留了" in lines[1] and "你还剩" in lines[1]
+    assert lines[2] == PLEDGES
+
+
+def test_a_night_with_a_split_budget_replays_from_its_recording(
+    splitting: Played, split_config: NightConfig
+) -> None:
+    digest = seat_templates_digest("zh", "plan_pledges", "zh-v2")
+    assert {e.prompt_hash for e in splitting.entries()} == {digest}
+    cassette = recording_of(splitting)
+    replayed = play_night(split_config, cassette)
+    assert replayed.events_text() == splitting.result.events_text()
+    assert cassette.unused() == [] and cassette.drifted == ()
+
+
+def test_a_recording_of_another_prompt_version_does_not_fit(
+    remembering: Played, split_config: NightConfig
+) -> None:
+    with pytest.raises(CassetteDrift, match="differs from the recording"):
+        play_night(split_config, recording_of(remembering))

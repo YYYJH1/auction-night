@@ -67,7 +67,7 @@ runtime dependency.
 
 | Section | Content |
 |---|---|
-| `night` | id, deal seed (inline or from an environment variable) and its commitment, language, mode (`plain` or `variety`), formats and lots per format, tags, tier counts, budget, Dutch levels, English theta, blind-box prior and noise, missions, `memory` (`off` or `plan_pledges`), chat and thought limits |
+| `night` | id, deal seed (inline or from an environment variable) and its commitment, language, mode (`plain` or `variety`), formats and lots per format, tags, tier counts, budget, Dutch levels, English theta, blind-box prior and noise, missions, `memory` (`off` or `plan_pledges`), `prompt_version`, chat and thought limits |
 | `season` | `single` or `rotation`, planned decks with seed commitments, this night's deck and rotation index, seat limit per vendor |
 | `seats` | 2 to 8 seats. `llm`, `mock` (scripted policy), `bot` (`truthful` or `economist`, with `pacing`) or `human` (at most one). A model seat may name a persona, see Modes |
 | `endpoints` | `anthropic` or `openai_compatible`, base URL or the name of the variable that holds it, name of the variable that holds the key, tool choice, strict tools, rate limits, capability records |
@@ -91,6 +91,25 @@ with the reason `variety`, and its replay has `ranked` false.
 ### Memory
 
 `night.memory` is `off` (the default) or `plan_pledges`. With `plan_pledges`, the observation of a model seat in every phase after the opening plan has one more section. It holds the seat's own plan for the lot in progress (priority and planned amount), the planned amounts of that lot and of the lots after it added up, and every public pledge that is still in force, that is, one about the lot in progress or a later lot whose hammer has not fallen, with the seat that made it. A plan is shown to its own seat only, and a pledge is public anyway. While `memory` is `off`, `config_hash` leaves it out, so a configuration written before the setting existed keeps the hash that its replay carries, and `manifest.prompt_hash` covers the texts of the section only for a night that has it on.
+
+### Prompt version
+
+`night.prompt_version` chooses the wording of the seat prompts.
+
+| Value | Opening plan | Scoring |
+|---|---|---|
+| `zh-v1` (the default) | the most the seat means to spend on each lot | the season board ranks by surplus, and the mission bonus counts on a board of its own |
+| `zh-v2` | the budget split over the lots, with the sum checked | the night ranks by surplus plus mission bonus |
+| `zh-v2-plan` | as in `zh-v2` | as in `zh-v1` |
+| `zh-v2-score` | as in `zh-v1` | as in `zh-v2` |
+
+The last two change one half each and serve comparisons. When the amounts split the budget, a plan that adds up to more than the budget the seat was dealt goes back to the model, as often as `limits.syntax_retries` allows. If the last answer is still above the budget, the seat has no plan. With `memory: plan_pledges` the section then says how much the seat kept for the lot in progress and for the later lots together, how much budget it has left, and how much it can bid without touching the money kept for later. The numbers are information: the engine still clamps a bid to the remaining budget and to nothing else.
+
+`manifest.prompt_template_version` carries the value, and `manifest.prompt_hash` covers the texts in force. While the setting is `zh-v1`, `config_hash` leaves it out, so earlier configurations keep their hash.
+
+### Shill threshold
+
+`night.missions.shill_threshold` is one ratio for all tiers, such as `0.95`, or one ratio per tier, such as `{100: 0.98, 200: 0.95, 400: 0.75}`. In the second form the keys are exactly the tiers of the night. The price that the lot of a shill must reach is the ratio times the tier of the lot, rounded up.
 
 ### Deal seed
 
@@ -282,9 +301,11 @@ fields rather than one object; `extract_pledge` builds the structured `Pledge`.
   arrays.
 * `validate_act(args, phase, ctx)` checks a parsed dict against the phase table and returns a
   list of `FieldError(field, code, message)` with codes `missing_required`, `wrong_type`,
-  `out_of_range`, `phase_mismatch` and `inconsistent_pledge`. Fields that a phase does not use
-  are ignored. A bid above the budget is not an error, because the engine clamps it. The
-  parsing ladder that turns a reply into such a dict is `src/auction_night/llm/parse.py`.
+  `out_of_range`, `phase_mismatch`, `inconsistent_pledge` and `over_budget`. Fields that a
+  phase does not use are ignored. A bid above the budget is not an error, because the engine
+  clamps it. `over_budget` is about the opening plan: its amounts add up to more than
+  `ctx.plan_limit`, which is set only when they split the budget. The parsing ladder that turns
+  a reply into such a dict is `src/auction_night/llm/parse.py`.
 
 The Anthropic documentation for strict tool use lists `anyOf` and null among the supported
 schema features and does not mention type arrays such as `["integer", "null"]`, so the Anthropic

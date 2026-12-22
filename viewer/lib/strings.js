@@ -401,10 +401,10 @@ export const STR = Object.freeze({
     value: (n) => `估值 ${n}`,
     appraisal: (n) => `鉴定价 ${n}`,
     budget: (budget, left) => (left === null ? `预算 ${budget}` : `预算 ${budget}，此时还剩 ${left}`),
-    plan: (stars, budget) => {
+    plan: (stars, budget, split) => {
       const parts = [];
       if (stars) parts.push(stars);
-      if (budget !== null) parts.push(`最多花 ${budget}`);
+      if (budget !== null) parts.push(split ? `留了 ${budget}` : `最多花 ${budget}`);
       return parts.length === 0 ? '' : `计划 ${parts.join('，')}`;
     },
     persona: (text) => `打算表现成：${text}`,

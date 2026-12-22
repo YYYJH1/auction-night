@@ -72,3 +72,12 @@ dropped_none = '''无'''
 mindread = '''【读心】请猜 {seat} 号「{codename}」现在还剩多少预算。'''
 
 todo = '''【现在要做】阶段 {phase}：{instruction}'''
+
+# The memory section of the versions that split the budget: split_memory_plan takes the place
+# of memory_plan and memory_plan_left, and split_memory_room or split_memory_short follows it.
+
+split_memory_plan = '''你的开场计划，第 {lot} 件：重视程度 {priority}（0 到 3），留了 {budget}。后面各件共留了 {later}。'''
+
+split_memory_room = '''你还剩 {left}，不动后面的钱，这件最多能出 {cap}。'''
+
+split_memory_short = '''你还剩 {left}，比后面各件共留的少 {short}。'''

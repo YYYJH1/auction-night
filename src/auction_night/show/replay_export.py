@@ -154,7 +154,7 @@ from auction_night.llm.nightrun import (
     build_rig,
     first_difference,
 )
-from auction_night.prompts import load_templates, seat_templates_digest
+from auction_night.prompts import seat_templates_digest
 from auction_night.show.autoclear import auto_release
 from auction_night.show.awards import compute_awards
 from auction_night.show.clearance import Clearance, release
@@ -832,8 +832,8 @@ def _manifest(
     return Manifest(
         config_hash=config_hash(config),
         events_hash=events_hash,
-        prompt_template_version=load_templates(lang).version,
-        prompt_hash=seat_templates_digest(lang, config.night.memory),
+        prompt_template_version=config.night.prompt_version,
+        prompt_hash=seat_templates_digest(lang, config.night.memory, config.night.prompt_version),
         tool_schema_hash=act_tool_fingerprint(),
         engine_version=__version__,
         git_commit=git.commit,

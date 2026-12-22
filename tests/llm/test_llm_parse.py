@@ -22,10 +22,11 @@ from llm_replies import (
     tool_reply,
 )
 
-from auction_night.contracts.act import FIELD_NAMES, PHASE_TABLE, validate_act
+from auction_night.contracts.act import FIELD_NAMES, PHASE_TABLE, ActContext, validate_act
 from auction_night.contracts.events import Pledge
 from auction_night.contracts.mechanism import PHASES
 from auction_night.llm.amounts import amount_from_text, chinese_to_int
+from auction_night.llm.counters import repair_detail
 from auction_night.llm.jsonish import read_object
 from auction_night.llm.parse import (
     ParseContext,
@@ -471,6 +472,23 @@ def plan(**fields: Any) -> dict[str, Any]:
     }
     call.update(fields)
     return call
+
+
+def test_a_plan_over_the_budget_is_asked_again_and_then_given_up() -> None:
+    context = ParseContext("plan", act=ActContext(plan_limit=280))
+    reply = tool_reply(plan(plan_budget=[150] * 12))
+    first = parse_reply(reply, context)
+    assert first.status == "retry"
+    assert first.retry_message == (
+        "上一次回复不能采用：plan_budget 各件合计超过你的预算（合计 1800，预算 280）。"
+        "请重新调用一次 act 工具：phase 填 plan，只填该阶段需要的字段，其余填 null。"
+    )
+    second = parse_reply(reply, context, attempt=2)
+    assert (second.status, second.reason) == ("abstain", "parse_failed")
+    assert [(e.field, e.code) for e in second.errors] == [("plan_budget", "over_budget")]
+    assert "invalid=plan_budget:over_budget" in repair_detail(second, "tools")
+    good = parse_reply(tool_reply(plan(plan_budget=[23] * 11 + [27])), context, attempt=2)
+    assert good.ok and good.args is not None and sum(good.args["plan_budget"]) == 280
 
 
 def test_a_plan_with_lists() -> None:

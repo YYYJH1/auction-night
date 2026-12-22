@@ -105,7 +105,7 @@ def _bid_part(data: LotData, line: SeatLine) -> str:
     return text
 
 
-def _seat_line(data: LotData, line: SeatLine) -> str:
+def _seat_line(data: LotData, line: SeatLine, split_plan: bool) -> str:
     parts = [f"{_who(line)}{_bot_tag(line)}", f"预算余 {line.budget_before}"]
     if line.value is not None:
         parts.append(f"估值 {line.value}")
@@ -114,7 +114,8 @@ def _seat_line(data: LotData, line: SeatLine) -> str:
     if line.plan_stars is not None:
         plan = f"计划 {line.plan_stars} 星"
         if line.plan_budget is not None:
-            plan += f"（打算最多花 {line.plan_budget}）"
+            word = "给这件留了" if split_plan else "打算最多花"
+            plan += f"（{word} {line.plan_budget}）"
         parts.append(plan)
     if line.said:
         parts.append(f"说「{line.said}」")
@@ -262,8 +263,12 @@ def _candidate_line(candidate: Candidate) -> str:
 # ---------------------------------------------------------------------------- the card
 
 
-def render_lot(data: LotData) -> str:
-    """The fact card of one lot as text."""
+def render_lot(data: LotData, *, split_plan: bool = False) -> str:
+    """The fact card of one lot as text.
+
+    With ``split_plan`` a planned amount is the share of the budget that the seat set aside for the
+    lot. Otherwise it is the most that the seat means to spend on it.
+    """
     lines = [
         f"【第 {data.lot} 件】{data.emoji}{data.name}｜{data.title}｜标签 {data.tag}"
         f"｜档位 {data.tier}｜保留价 {data.reserve}",
@@ -276,7 +281,7 @@ def render_lot(data: LotData) -> str:
         *_extra_result_lines(data),
         *_clock_lines(data),
         "各座：",
-        *(_seat_line(data, line) for line in data.seats),
+        *(_seat_line(data, line, split_plan) for line in data.seats),
     ]
     reads = [line for line in data.seats if line.guess is not None]
     for line in reads:

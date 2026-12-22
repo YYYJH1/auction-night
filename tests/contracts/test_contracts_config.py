@@ -247,6 +247,37 @@ def test_endpoint_access_rules(api_raw: dict[str, Any]) -> None:
         (("night", "memory"), "Plan_Pledges", "off"),
         (("night", "memory"), True, "off"),
         (("night", "memory"), None, "off"),
+        (("night", "prompt_version"), "zh-v3", "zh-v2-plan"),
+        (("night", "prompt_version"), "ZH-V2", "zh-v2-score"),
+        (("night", "prompt_version"), None, "zh-v1"),
+        (("night", "missions", "shill_threshold"), 1.5, "less than or equal to 1"),
+        (("night", "missions", "shill_threshold"), 0, "greater than 0"),
+        (("night", "missions", "shill_threshold"), {}, "at least 1 item"),
+        (
+            ("night", "missions", "shill_threshold"),
+            {100: 0.98, 200: 0.95},
+            "exactly the tiers of the night",
+        ),
+        (
+            ("night", "missions", "shill_threshold"),
+            {100: 0.98, 200: 0.95, 400: 0.75, 800: 0.5},
+            "exactly the tiers of the night",
+        ),
+        (
+            ("night", "missions", "shill_threshold"),
+            {100: 1.5, 200: 0.95, 400: 0.75},
+            "or equal to 1",
+        ),
+        (
+            ("night", "missions", "shill_threshold"),
+            {100: 0.98, 200: 0, 400: 0.75},
+            "greater than 0",
+        ),
+        (
+            ("night", "missions", "shill_threshold"),
+            {100: 0.98, 200: 0.95, 400: 0.75001},
+            "decimal",
+        ),
         (("show", "judges"), [{"kind": "mock"}], "exactly two"),
     ],
 )
@@ -419,6 +450,47 @@ def test_a_setting_added_after_the_freeze_leaves_the_hash_alone_until_it_is_used
     text = canonical_json(config, allow_float=True)
     assert '"memory":"plan_pledges"' in text
     assert NightConfig.model_validate_json(text) == config
+
+
+def test_the_prompt_version_and_the_threshold_are_part_of_the_hash_once_they_change(
+    mock_raw: dict[str, Any],
+) -> None:
+    first = config_hash(NightConfig.model_validate(mock_raw))
+    mock_raw["night"]["prompt_version"] = "zh-v1"
+    mock_raw["night"]["missions"]["shill_threshold"] = 0.95
+    assert config_hash(NightConfig.model_validate(mock_raw)) == first
+    for version in ("zh-v2", "zh-v2-plan", "zh-v2-score"):
+        mock_raw["night"]["prompt_version"] = version
+        config = NightConfig.model_validate(mock_raw)
+        assert config_hash(config) != first
+        assert f'"prompt_version":"{version}"' in canonical_json(config, allow_float=True)
+    mock_raw["night"]["prompt_version"] = "zh-v1"
+    mock_raw["night"]["missions"]["shill_threshold"] = {100: 0.98, 200: 0.95, 400: 0.75}
+    assert config_hash(NightConfig.model_validate(mock_raw)) != first
+
+
+def test_a_threshold_for_each_tier_is_read_from_yaml_with_integer_keys(
+    tmp_path: Path, mock_raw: dict[str, Any]
+) -> None:
+    import yaml
+
+    mock_raw["night"]["missions"]["shill_threshold"] = {100: 0.98, 200: 0.95, 400: 0.75}
+    path = tmp_path / "graded.yaml"
+    path.write_text(yaml.safe_dump(mock_raw, allow_unicode=True), encoding="utf-8")
+    assert "      100: 0.98\n" in path.read_text(encoding="utf-8"), "the keys are numbers"
+    config = load_config(path)
+    missions = config.night.missions
+    assert missions.shill_threshold == {100: 0.98, 200: 0.95, 400: 0.75}
+    assert [missions.threshold_ratio(tier) for tier in (100, 200, 400)] == [0.98, 0.95, 0.75]
+    # the object keys of JSON are text, and they are read back as numbers
+    again = NightConfig.model_validate_json(canonical_json(config, allow_float=True))
+    assert again == config
+
+
+def test_one_threshold_holds_for_every_tier(mock_config: NightConfig) -> None:
+    missions = mock_config.night.missions
+    assert missions.shill_threshold == 0.95
+    assert [missions.threshold_ratio(tier) for tier in (100, 200, 400)] == [0.95] * 3
 
 
 def test_integer_seeds_are_text(mock_raw: dict[str, Any]) -> None:

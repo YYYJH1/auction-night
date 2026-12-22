@@ -46,6 +46,7 @@ from auction_night.llm.human import (
     answer_from_json,
     answer_to_json,
     bid_problem,
+    hint_for,
     load_tape,
     parse_whole,
     recap_lines,
@@ -355,6 +356,60 @@ def test_a_plan_with_the_wrong_count_or_a_priority_out_of_range_is_asked_again()
     person.answer(make_turn("plan"))
     assert len(screen.texts("problem")) == 3
     assert "12 个 0 到 3" in screen.texts("problem")[0]
+
+
+def test_a_plan_over_the_budget_is_asked_again() -> None:
+    over, fits = " ".join(["25"] * 11 + ["26"]), " ".join(["25"] * 12)
+    person, _, screen, tape = make_seat([PRIORITIES, over, fits, ""])
+    answer = person.answer(make_turn("plan", plan_limit=300))
+    assert answer.budget_plan == (25,) * 12 and answer.abstain is None
+    assert screen.texts("problem") == ["合计 301，超过你的预算 300。请重新分配；回车跳过整份计划。"]
+    asked = "给每件留多少金币（12 个整数，合计不超过 300，空格隔开；回车 = 跳过计划）> "
+    assert screen.texts("prompt")[1:3] == [asked, asked]
+    assert tape.entries[0].answer == answer and over in tape.entries[0].typed
+
+
+def test_a_plan_that_will_not_fit_can_still_be_skipped() -> None:
+    person, *_ = make_seat([PRIORITIES, " ".join(["100"] * 12), ""])
+    answer = person.answer(make_turn("plan", plan_limit=300))
+    assert (answer.abstain, answer.budget_plan) == ("missing", None)
+
+
+def test_the_hint_of_a_plan_names_the_limit_only_when_there_is_one() -> None:
+    free = hint_for(make_turn("plan"), None)
+    held = hint_for(make_turn("plan", plan_limit=300), None)
+    assert "每件最多花多少（12 个整数）" in free and "合计" not in free
+    assert "给每件留多少金币（12 个整数，合计不超过 300）" in held
+    assert held == free.replace(
+        "每件最多花多少（12 个整数）", "给每件留多少金币（12 个整数，合计不超过 300）"
+    )
+
+
+def test_a_person_at_a_night_with_a_split_plan_is_held_to_the_budget(
+    mock_config: NightConfig,
+) -> None:
+    night = mock_config.night.model_copy(update={"prompt_version": "zh-v2"})
+    config = mock_config.model_copy(update={"night": night})
+    asked: list[int] = []
+
+    def policy(turn: HumanTurn) -> list[str]:
+        if turn.phase != "plan":
+            return typed_lines(turn)
+        limit = turn.ctx.act.plan_limit
+        assert limit is not None
+        asked.append(limit)
+        fits = [limit // 12] * 11 + [limit - 11 * (limit // 12)]
+        over = [*fits[:-1], fits[-1] + 1]
+        return [" ".join(["1"] * 12), " ".join(map(str, over)), " ".join(map(str, fits)), ""]
+
+    played = sit(config, seat=3, policy=policy)
+    assert asked == [deal(config).budgets[3]]
+    (plan,) = [e.data for e in played.events if e.type == "plan" and e.data.seat == 3]
+    assert sum(plan.budget_plan) == asked[0]
+    refused = [text for text in played.screen.texts("problem") if "超过你的预算" in text]
+    assert refused == [
+        f"合计 {asked[0] + 1}，超过你的预算 {asked[0]}。请重新分配；回车跳过整份计划。"
+    ]
 
 
 def test_an_empty_line_skips_the_plan() -> None:

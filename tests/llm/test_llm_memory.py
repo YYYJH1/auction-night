@@ -166,7 +166,7 @@ def test_a_setting_that_is_on_is_part_of_the_config_hash(mock_config: NightConfi
 
 def test_the_texts_of_the_section_are_in_the_digest_only_when_the_night_uses_them() -> None:
     base = load_templates()
-    assert OPTIONAL_GROUPS == {"memory": "observe.memory_"}
+    assert OPTIONAL_GROUPS["memory"] == "observe.memory_"
     assert sorted(key for key in base.texts if key.startswith("observe.memory_")) == [
         "observe.memory_head",
         "observe.memory_plan",

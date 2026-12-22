@@ -54,7 +54,7 @@ from auction_night.contracts.replay import (
 )
 from auction_night.llm.cassette import CallKey, Cassette, CassetteEntry, CassetteError
 from auction_night.llm.nightrun import CALLS_FILE, EVENTS_FILE, HUMAN_FILE, run_directory
-from auction_night.prompts import templates_digest
+from auction_night.prompts import seat_templates_digest, templates_digest
 from auction_night.show.content_scan import ContentGate, public_texts, scan_prompt_digest
 from auction_night.show.host import host_templates_digest
 from auction_night.show.judge_input import build_judge_input
@@ -540,6 +540,15 @@ def test_a_night_with_the_memory_section_names_its_texts_and_its_setting_in_the_
     assert made.manifest.prompt_hash == templates_digest("zh", "memory")
     assert plain.prompt_hash == templates_digest("zh") != made.manifest.prompt_hash
     assert made.manifest.prompt_template_version == plain.prompt_template_version
+
+
+def test_a_night_of_another_prompt_version_names_it_in_the_manifest() -> None:
+    other = play(config_with(night={"prompt_version": "zh-v2"}))
+    made = build_replay(other.config, other.state, git=NO_GIT)
+    assert made.manifest.prompt_template_version == "zh-v2"
+    assert made.manifest.prompt_hash == seat_templates_digest("zh", "off", "zh-v2")
+    assert made.manifest.prompt_hash != build().manifest.prompt_hash
+    assert made.manifest.config_hash == config_hash(other.config)
 
 
 def test_an_inline_seed_can_be_revealed_and_gets_its_digest_as_commitment() -> None:

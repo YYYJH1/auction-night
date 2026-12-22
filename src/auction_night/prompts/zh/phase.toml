@@ -16,3 +16,10 @@ english_revise_lead = '''{seat} 号刚在 {price} 退出，'''
 dutch = '''报出手价 grab_price（整数，0 表示不参加；价格高于你剩余预算的档位不会出手）和 thought。'''
 
 sealed = '''写出价 bid（整数，0 表示不参加）和 thought。'''
+
+# The plan instruction of the versions that split the budget. split_plan_mission is filled in
+# for a seat that holds a secret mission.
+
+split_plan = '''交作战计划：plan_priorities（{n_lots} 个 0 到 3 的整数，按拍品顺序）、plan_budget（{n_lots} 个整数，把你的 {budget} 金币分到想争的件上，合计不超过 {budget}{mission}）、plan_persona（不超过 {persona_max} 字）和 thought。'''
+
+split_plan_mission = '''，任务要用的件先留够'''

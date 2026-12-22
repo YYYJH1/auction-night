@@ -361,7 +361,11 @@ class NightSession:
             settings=settings or RunnerSettings.from_limits(limits),
             endpoints=dict(config.endpoints),
             prompt_hash=(
-                seat_templates_digest(config.night.lang, config.night.memory) if recording else None
+                seat_templates_digest(
+                    config.night.lang, config.night.memory, config.night.prompt_version
+                )
+                if recording
+                else None
             ),
         )
 

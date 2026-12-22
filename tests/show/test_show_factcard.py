@@ -5,6 +5,7 @@ an oracle that reads the event log and nothing else: every fact on a card must b
 and every fact of the log that a card is about must be on the card.
 """
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +28,7 @@ from auction_night.contracts.events import (
 )
 from auction_night.contracts.mechanism import BID_PHASES
 from auction_night.engine.deal import deal
+from auction_night.prompts import VERSION_GROUPS
 from auction_night.show.cards import LotData
 from auction_night.show.factcard import FactCards, NightData, build_fact_cards
 from auction_night.show.numbers_check import number_keys, unlisted_numbers
@@ -202,6 +204,34 @@ def test_every_seat_line_is_what_the_log_says(night: Any) -> None:
             assert [(a.phase, a.status, a.reason, a.value, a.raw_value) for a in line.actions] == [
                 (a.phase, a.status, a.reason, a.value, a.raw_value) for a in logged
             ]
+
+
+@pytest.mark.parametrize(
+    ("version", "word"),
+    [
+        ("zh-v1", "打算最多花"),
+        ("zh-v2", "给这件留了"),
+        ("zh-v2-plan", "给这件留了"),
+        ("zh-v2-score", "打算最多花"),
+    ],
+)
+def test_a_planned_amount_is_worded_as_in_the_prompts_of_the_night(version: str, word: str) -> None:
+    cards = build_fact_cards(play_seed(make_config(prompt_version=version), "show-cards-1").state)
+    for card in cards.lots:
+        planned = [line for line in card.data.seats if line.plan_budget is not None]
+        assert planned
+        for line in planned:
+            assert f"计划 {line.plan_stars} 星（{word} {line.plan_budget}）" in card.text
+
+
+def test_the_viewer_knows_the_versions_whose_plans_split_the_budget() -> None:
+    path = Path(__file__).resolve().parents[2] / "viewer" / "lib" / "replay.js"
+    block = re.search(
+        r"const SPLIT_PLANS = new Set\(\[(.*?)\]\);", path.read_text(encoding="utf-8")
+    )
+    assert block, "SPLIT_PLANS not found"
+    versions = re.findall(r"'([\w-]+)'", block.group(1))
+    assert versions == [name for name, groups in VERSION_GROUPS.items() if "split" in groups]
 
 
 def test_what_each_seat_played_is_what_the_log_says(night: Any) -> None:
