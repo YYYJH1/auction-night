@@ -46,7 +46,7 @@ The classifier raised three findings, one each in `s1-d01-r1`, `s1-d01-r3` and `
 
 ### Files
 
-`seasons/s1/` holds `commitments.json`, `seeds.json` and `leaderboard.json`, and for every night the configuration it was played with (`config.yaml`), its log (`events.jsonl`) and its replay (`replay.json`). The recordings of the model calls are not in the repository. CI rebuilds the leaderboard from the logs with `tools/check_leaderboard.py` and checks the seeds with `tools/check_seeds.py`. The same check of the seeds runs anywhere:
+`seasons/s1/` holds `commitments.json`, `seeds.json` and `leaderboard.json`, and for every night the configuration it was played with (`config.yaml`), its log (`events.jsonl`) and its replay (`replay.json`). The recordings of the model calls are a separate download, [s1-repro.tar.gz](https://github.com/YYYJH1/auction-night/releases/download/v0.2.0/s1-repro.tar.gz) of release 0.2.0. The README in it gives the commands that replay the six nights without a network, check their logs byte for byte and export the same replays as here. CI rebuilds the leaderboard from the logs with `tools/check_leaderboard.py` and checks the seeds with `tools/check_seeds.py`. The same check of the seeds runs anywhere:
 
 ```
 uv run auction-night seeds verify --commitments seasons/s1/commitments.json --seeds seasons/s1/seeds.json seasons/s1 --strict

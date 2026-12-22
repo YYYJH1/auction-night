@@ -46,7 +46,7 @@
 
 ### 文件
 
-`seasons/s1/` 里有 `commitments.json`、`seeds.json` 和 `leaderboard.json`，每一夜还有它所用的配置（`config.yaml`）、日志（`events.jsonl`）和回放（`replay.json`）。模型调用的录像不在仓库里。CI 用 `tools/check_leaderboard.py` 从日志重建积分榜，用 `tools/check_seeds.py` 核对种子。同样的种子核对在任何地方都能跑：
+`seasons/s1/` 里有 `commitments.json`、`seeds.json` 和 `leaderboard.json`，每一夜还有它所用的配置（`config.yaml`）、日志（`events.jsonl`）和回放（`replay.json`）。模型调用的录像要单独下载，是 0.2.0 发行版里的 [s1-repro.tar.gz](https://github.com/YYYJH1/auction-night/releases/download/v0.2.0/s1-repro.tar.gz)。包里的 README 给出命令，不联网就能重放六夜、逐字节核对日志，并导出和这里相同的回放。CI 用 `tools/check_leaderboard.py` 从日志重建积分榜，用 `tools/check_seeds.py` 核对种子。同样的种子核对在任何地方都能跑：
 
 ```
 uv run auction-night seeds verify --commitments seasons/s1/commitments.json --seeds seasons/s1/seeds.json seasons/s1 --strict

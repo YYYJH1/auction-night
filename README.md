@@ -45,6 +45,8 @@ Nothing to install. These open in the browser:
 Python 3.12 or newer and [uv](https://docs.astral.sh/uv/) are required. Scripts play the model seats, and no API is called.
 
 ```
+git clone https://github.com/YYYJH1/auction-night.git
+cd auction-night
 uv sync
 uv run auction-night run -c configs/night_mock.yaml -o runs/mock --watch
 ```
@@ -60,7 +62,7 @@ vllm serve Qwen/Qwen3-4B --served-model-name qwen3-4b --port 8001 \
   --enable-auto-tool-choice --tool-call-parser hermes --reasoning-parser qwen3
 ```
 
-Then take your seat in a second terminal:
+Then take your seat in a second terminal, in the clone from above:
 
 ```
 export LOCAL_LLM_BASE_URL=http://127.0.0.1:8001/v1

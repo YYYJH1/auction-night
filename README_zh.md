@@ -45,6 +45,8 @@
 需要 Python 3.12 及以上，以及 [uv](https://docs.astral.sh/uv/)。模型座位由脚本扮演，不调用任何 API。
 
 ```
+git clone https://github.com/YYYJH1/auction-night.git
+cd auction-night
 uv sync
 uv run auction-night run -c configs/night_mock.yaml -o runs/mock --watch
 ```
@@ -60,7 +62,7 @@ vllm serve Qwen/Qwen3-4B --served-model-name qwen3-4b --port 8001 \
   --enable-auto-tool-choice --tool-call-parser hermes --reasoning-parser qwen3
 ```
 
-再开一个终端入座：
+再开一个终端，进入上面克隆的仓库，然后入座：
 
 ```
 export LOCAL_LLM_BASE_URL=http://127.0.0.1:8001/v1

@@ -4,33 +4,33 @@
 
 All notable changes to this project are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-22
 
 ### Added
 
 - **Landing page.** The root of the site leads to the demo night, shows the season s1 leaderboard and links the six nights of the season, in Chinese and English.
 - **Memory.** `night.memory: plan_pledges` shows a seat, in every call after the plan, its own plan for the lot in progress, what is left of the plan and the public pledges still in force. It is off by default. `configs/night_local_memory.yaml` is the local night with the setting on.
-- **Case study.** `docs/case-memory.md` plays 30 decks with the memory off and on, with `tools/exp_memory.py` and `tools/exp_memory_plot.py` for the summary and the figure.
-- **Historical estimates.** `estimate --history` uses recorded seat usage by model, endpoint kind, phase and memory setting.
-- **Season browsing.** The homepage reads a season index and displays deck filters and rank intervals where available.
+- **Case study.** `docs/case-memory.md` reports an experiment on 30 decks, each played once with the memory off and once with it on. `tools/exp_memory.py` and `tools/exp_memory_plot.py` make its summary and its figure.
+- **Historical estimates.** `estimate --history` prices a night from the seat usage in earlier recordings. It takes the samples with the same model, vendor, endpoint kind, phase, memory setting, output limit, thinking settings and seat prompts.
+- **Season browsing.** The home page reads `seasons/index.json`, filters the replays by deck, shows rank intervals where the board has them and says which decks still lack rotations.
 - **Guess before you see.** At the last blind box sold each night, the replay stops before the envelopes open and asks the viewer who will win it and in which range the price will fall. A card on the home page leads straight to lot 10 of the demo night.
 - **One command to see a replay.** `auction-night watch` exports the night when it has to, serves the replay page on this machine and prints the address. `run` and `play` do the same at the end of the night with `--watch`.
+- **The recordings of season s1.** The release carries `s1-repro.tar.gz` with every model call of the six nights. The README in it gives the commands that replay the nights without a network and export the published replays byte for byte.
 
 ### Changed
 
 - The content gate clears, after the classifier has answered, a finding on a mission kind or tag in a judge's extraction and a real-person finding that names only seat code names, and lists them in `manifest.auto_cleared_findings`.
-- New replays carry `manifest.events_hash`. Overwriting a run with a different log prompts a fresh export, and season verification checks the digest when present.
+- New replays carry `manifest.events_hash`. After an overwrite, `run` and `play` warn when the saved replay is out of date, and `seeds verify` checks the digest when present.
+- New recordings of the seats carry `prompt_hash`, the digest of the seat prompts in force.
+- `leaderboard.json` lists the rotations that a deck still lacks in `missing_rotations`. `tools/check_leaderboard.py` also compares every replay that the home page links with its log, settlements and scores included.
 - While a lot plays, a panel under the lot card says what is going on, and the lines of the seats and of the host stay for one second per nine characters. The replay stops when the hammer falls, and a switch in the control bar turns this stop off. The three-minute version keeps its pace.
 - [Try it](README.md#try-it) in the README has three entry points: watch a replay, play a mock night without a key, and sit down with a local model.
 
 ### Fixed
 
-- Season ranking validates the seating chart of each rotation.
-- Rotation and memory-pair checks compare the recorded deals. The homepage marks incomplete rotations and the release check verifies every indexed replay's path, settlements and scores.
+- Season ranking validates the seating chart of each rotation and checks that all nights of a deck recorded the same deal.
 - The replay viewer keeps the most recent file selection when an earlier load finishes late.
 - Opening a local replay clears the previous hosted replay from the address.
-- Memory case summaries use the same valid deck pairs for the two means and the mean difference.
-- Historical estimates use recordings with matching output limits, thinking settings and prompt digests.
 - The steps for Ollama in `docs/models.md` and `configs/night_local.yaml` use `qwen3:4b-instruct` and a context of 8,192 tokens. The tag `qwen3:4b`, which they named before, is the thinking variant.
 
 ## [0.1.1] - 2026-11-02
@@ -67,5 +67,6 @@ The first release. From this version on the contracts are frozen: fields and val
 - **The command line.** `run`, `replay`, `play`, `simulate`, `estimate`, `season`, `export`, `show` and `seeds`.
 - **Schemas.** JSON Schemas of the configuration, the events, the replay and the price list, and of the two `act` tool definitions, in `schemas/`.
 
+[0.2.0]: https://github.com/YYYJH1/auction-night/releases/tag/v0.2.0
 [0.1.1]: https://github.com/YYYJH1/auction-night/releases/tag/v0.1.1
 [0.1.0]: https://github.com/YYYJH1/auction-night/releases/tag/v0.1.0

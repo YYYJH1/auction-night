@@ -4,33 +4,33 @@
 
 本项目所有值得注意的改动都列在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。项目遵循 [Semantic Versioning](https://semver.org/)。
 
-## [Unreleased]
+## [0.2.0] - 2026-12-22
 
 ### 新增
 
 - **首页。** 站点根目录通往演示夜，展示赛季 s1 的积分榜，并链接赛季六夜，中英双语。
-- **记忆。** `night.memory: plan_pledges` 让座位在开场计划之后的每次调用里看到：自己对当前拍品的计划、计划里还剩的部分，以及仍然有效的公开誓约。默认关闭。`configs/night_local_memory.yaml` 是打开这个设置的本地夜配置。
-- **技术案例。** `docs/case-memory_zh.md` 用 30 副牌分别在关闭和打开记忆下各打一夜，`tools/exp_memory.py` 和 `tools/exp_memory_plot.py` 生成汇总和图。
-- **历史估算。** `estimate --history` 按模型、端点类型、阶段和记忆设置匹配已有录带里的选手用量。
-- **赛季浏览。** 首页读取赛季索引，支持按牌组筛选回放，并显示可用的名次区间。
+- **记忆。** `night.memory: plan_pledges` 让座位在开场计划之后的每次调用里看到：自己对当前拍品的计划、计划里还剩的部分，以及仍然有效的公开誓约。默认关闭。`configs/night_local_memory.yaml` 是打开了这个设置的本地模型配置。
+- **技术案例。** `docs/case-memory_zh.md` 记录一个实验：30 副牌各打两夜，一夜关闭记忆，一夜打开记忆。汇总和图由 `tools/exp_memory.py` 和 `tools/exp_memory_plot.py` 生成。
+- **历史估算。** `estimate --history` 按已有录像里选手的用量估算一夜的费用。只取模型、厂商、端点类型、阶段、记忆设置、输出上限、思考设置和选手提示词都相同的样本。
+- **赛季浏览。** 首页读取 `seasons/index.json`，可以按牌组筛选回放，积分榜里有名次区间时会显示出来，还会注明哪几副牌的轮座没有打完。
 - **先猜再看。** 每夜最后一件成交的盲盒，回放会在信封打开之前停下来，让观众猜谁会拍下、成交价落在哪个区间。首页有一张卡片直接通往演示夜第 10 件。
 - **一条命令看回放。** `auction-night watch` 在需要时先导出一次，再在本机提供回放页并打印地址。`run` 和 `play` 加上 `--watch`，跑完会自动做这一步。
+- **赛季 s1 的录像。** 发行版附带 `s1-repro.tar.gz`，收录六夜的全部模型调用。包里的 README 给出命令，不联网就能重放六夜，并导出与已发布回放逐字节相同的文件。
 
 ### 变更
 
-- 内容闸门在分类器回答之后，自动放行两类发现：评委摘录里任务类型或标签的取值，以及只点名座位代号的真人发现，并把它们列进 `manifest.auto_cleared_findings`。
-- 新回放记录 `manifest.events_hash`。覆盖重跑后遇到过期回放会提示重新导出，赛季核对时会检查已有的摘要。
-- 逐件播放时，拍品卡下面多了一块写当前进展的面板，发言和主持人的话按每秒 9 个字停留。落槌时回放会停住，控制栏里的开关可以关掉这次停顿。三分钟版的节奏不变。
+- 内容闸门在分类器回答之后，自动放行两类发现：评委摘录里任务类型或标签的取值，以及把座位代号当成真人姓名的告警，并把它们列进 `manifest.auto_cleared_findings`。
+- 新回放记录 `manifest.events_hash`。覆盖重跑后，原有的回放如果已经过期，`run` 和 `play` 会给出提示。`seeds verify` 会核对已有的摘要。
+- 新的选手录像在每次调用里记下 `prompt_hash`，也就是当时选手提示词的摘要。
+- `leaderboard.json` 用 `missing_rotations` 列出一副牌还缺哪几次轮座。`tools/check_leaderboard.py` 还会把首页链接的每份回放与日志对照，包括成交和积分。
+- 逐件播放时，拍品卡下面多了一块写当前进展的面板，发言和主持人的话按每秒 9 个字停留。落槌时回放会停住，不想停可以在控制栏里关掉。三分钟版的节奏不变。
 - README 的[试一试](README_zh.md#试一试)分成三个入口：直接看回放、不用密钥模拟一夜、和本地模型同桌。
 
 ### 修复
 
-- 积分榜按实际座席分配核对每一轮座。
-- 轮座和记忆实验按日志核对实际发牌。首页标记未完成的轮座，发布检查会核对索引中每份回放的路径、成交和积分。
-- 回放文件加载以最近一次选择为准。
-- 打开本地回放时清除地址里的旧网页回放来源。
-- 记忆实验汇总使用相同的有效牌组计算两组均值及其差值。
-- 历史估算按输出上限、思考设置和提示词摘要核对录带。
+- 计算积分榜时，会核对每次轮座的座位安排，以及同一副牌的各夜记录的发牌是否相同。
+- 接连打开两份回放时，以后选的那份为准。
+- 打开本地回放后，地址里不再留着上一份网页回放的参数。
 - `docs/models_zh.md` 和 `configs/night_local.yaml` 里 Ollama 的步骤改用 `qwen3:4b-instruct`，上下文调到 8,192 个 token。原来写的 `qwen3:4b` 是会思考的版本。
 
 ## [0.1.1] - 2026-11-02
@@ -67,5 +67,6 @@
 - **命令行。** `run`、`replay`、`play`、`simulate`、`estimate`、`season`、`export`、`show` 和 `seeds`。
 - **Schema。** 配置、事件、回放和价目表的 JSON Schema，以及两份 `act` 工具定义的 JSON Schema，放在 `schemas/` 里。
 
+[0.2.0]: https://github.com/YYYJH1/auction-night/releases/tag/v0.2.0
 [0.1.1]: https://github.com/YYYJH1/auction-night/releases/tag/v0.1.1
 [0.1.0]: https://github.com/YYYJH1/auction-night/releases/tag/v0.1.0
