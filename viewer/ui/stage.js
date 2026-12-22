@@ -1,18 +1,27 @@
 // The stage: the lot that is playing, assembled from the pieces and kept up to date.
 //
-// render(lot, lens, {opening}) builds the DOM of one lot. update(t) puts it into the state of time t:
-// it shows the chat lines the script has reached, advances the bid animation, marks the
-// speaker, shows the overlay once the hammer has fallen. Both are cheap enough to run on every
-// frame. The stage owns the script of each lot, so the page asks it how long a lot lasts (and,
-// for the highlights and the three-minute version, where in the lot a moment is), and the small
-// state that outlives a lot (whether the glossary is open).
+// render(lot, lens, {opening, recap, veiled}) builds the DOM of one lot. update(t, {hold, guess})
+// puts it into the state of time t: it shows the chat lines the script has reached, advances the
+// bid animation, marks the speaker, shows the overlay once the hammer has fallen, and keeps the
+// panel of what is going on under the lot card. Both are cheap enough to run on every frame. On
+// the lot of the question (lib/guess.js) the overlay is filled in only when the hammer falls:
+// until then the DOM of that lot holds no number that says how it ends.
+// The stage owns the scripts of each lot, so the page asks it how long a lot lasts (and, for the
+// highlights and the three-minute version, where in the lot a moment is), and the small state
+// that outlives a lot (whether the glossary is open, which lot explained the stop).
+//
+// A lot has two paces (lib/script.js): the reading pace of the lots, one script for each side of
+// the lens, and the pace of the three-minute version, which no lens changes.
 
 import { animationFor } from '../anim/index.js';
 import { clear, h, toggle } from '../lib/dom.js';
 import { formatClass, formatTitle } from '../lib/format.js';
+import { guessLotOf } from '../lib/guess.js';
+import { readingOf } from '../lib/lines.js';
 import { buildScript, stateAt } from '../lib/script.js';
 import { STR } from '../lib/strings.js';
 import { mountChat } from './chat.js';
+import { mountNow } from './now.js';
 import { mountOverlay } from './overlay.js';
 import { mountOpeningCard } from './review.js';
 import { mountSeats } from './seats.js';
@@ -56,28 +65,40 @@ function section(doc, className, label, ...children) {
 /**
  * Create the stage inside `root`.
  * options.reduceMotion: jump envelopes open instead of swinging them.
+ * options.act: how the buttons of the panel send their action (lib/state.js) to the page.
  */
 export function createStage(doc, root, model, options = {}) {
   const reduceMotion = Boolean(options.reduceMotion);
-  const scripts = new Map();
-  const ui = { glossary: { open: false, focus: null } };
+  const recapScripts = new Map();
+  const readingScripts = { on: new Map(), off: new Map() }; // by the side of the lens
+  const ui = { glossary: { open: false, focus: null }, noteLot: null };
+  const guessLot = guessLotOf(model);
   let current = null;
 
-  function scriptFor(lotNo) {
-    if (!scripts.has(lotNo)) {
+  /** The script of a lot, built once; null for a lot that was not played. */
+  function scriptIn(cache, lotNo, pace) {
+    if (!cache.has(lotNo)) {
       const lot = model.lot(lotNo);
       const anim = lot === null ? null : animationFor(lot.format);
-      scripts.set(lotNo, lot === null ? null : buildScript(lot, anim.duration(lot), anim.hammerAt(lot)));
+      cache.set(lotNo, lot === null ? null : buildScript(lot, anim.duration(lot), anim.hammerAt(lot), pace(lot, anim)));
     }
-    return scripts.get(lotNo);
+    return cache.get(lotNo);
   }
+
+  const recapScriptFor = (lotNo) => scriptIn(recapScripts, lotNo, () => ({}));
+  const scriptFor = (lotNo, lens) =>
+    scriptIn(lens ? readingScripts.on : readingScripts.off, lotNo, (lot, anim) => ({
+      reading: readingOf(model, lot, Boolean(lens)),
+      afterHammer: anim.afterHammer(lot),
+    }));
 
   /**
    * Build the DOM of a lot. `opening` says that this is the lots in their order (and not a
    * segment of the three-minute version), so that the first lot opens with the predictions of
-   * the host.
+   * the host. `recap` says that it is a segment of that version. `lens` is the side of the lens
+   * to show, and `veiled` says that the viewer has it on and the question shut it.
    */
-  function render(lotNo, lens, { opening = false } = {}) {
+  function render(lotNo, lens, { opening = false, recap = false, veiled = false } = {}) {
     clear(root);
     current = null;
     const lot = model.lot(lotNo);
@@ -92,6 +113,8 @@ export function createStage(doc, root, model, options = {}) {
     const ctx = { model, lens, reduceMotion, bidThoughts, ui };
 
     root.appendChild(lotCard(doc, lot, model));
+    const asks = !recap && lot.lot === guessLot;
+    const now = mountNow(doc, root, lot, { model, lens, recap, asks, act: options.act, ui });
     // The cap of the night is no secret of any seat, so this line is shown with the lens off too.
     if (lot.muted.length > 0) {
       const text = STR.stage.capNote(model.mutedFrom ?? lot.lot, lot.muted);
@@ -101,14 +124,14 @@ export function createStage(doc, root, model, options = {}) {
       doc,
       'p',
       { class: lens ? 'lens-note is-on' : 'lens-note is-off', role: 'status' },
-      lens ? STR.lens.on : STR.lens.off,
+      veiled ? STR.guess.lensNote : lens ? STR.lens.on : STR.lens.off,
     );
     root.appendChild(note);
     if (opening === true && lotNo === model.lotNos[0]) mountOpeningCard(doc, root, model);
     const bids = section(doc, 'bids', STR.bids.title);
     const view = anim.mount(doc, bids, lot, ctx);
     root.appendChild(bids);
-    const overlay = mountOverlay(doc, root, lot, ctx);
+    const overlay = mountOverlay(doc, root, lot, { ...ctx, lazy: lot.lot === guessLot });
     const seatsBox = section(doc, 'seats', STR.stage.seats);
     const seats = mountSeats(doc, seatsBox, lot, ctx);
     root.appendChild(seatsBox);
@@ -128,11 +151,15 @@ export function createStage(doc, root, model, options = {}) {
           )
         : null;
     if (hostEl !== null) root.appendChild(hostEl);
-    current = { lotNo, lens, lot, script: scriptFor(lotNo), anim, view, overlay, seats, chat, hostEl };
+    const script = recap ? recapScriptFor(lotNo) : scriptFor(lotNo, lens);
+    current = { lotNo, lens, lot, script, anim, view, overlay, seats, chat, hostEl, now, bids };
   }
 
-  /** Put the stage into the state of time t (seconds into the lot). Returns the script state. */
-  function update(t) {
+  /**
+   * Put the stage into the state of time t (seconds into the lot). `hold` says why playback
+   * stands still and `guess` what the audience picked (lib/state.js). Returns the script state.
+   */
+  function update(t, { hold = null, guess = null } = {}) {
     if (current === null) return null;
     const state = stateAt(current.script, t);
     const frame = current.anim.frameAt(current.lot, state.bidT ?? 0, {
@@ -141,18 +168,33 @@ export function createStage(doc, root, model, options = {}) {
     });
     current.chat.update(state);
     current.seats.update(state, frame);
-    current.view.update(frame);
+    const caption = current.view.update(frame);
     current.overlay?.update(frame);
     if (current.hostEl !== null) toggle(current.hostEl, 'is-pending', !state.hostShown);
+    current.now.update(state, { frame, caption, hold, guess });
     return state;
+  }
+
+  /**
+   * Bring the panel into view, when playback stops at the hammer. A reader whose window is
+   * already below the bids is reading on, and is left there.
+   */
+  function showNow() {
+    const panel = current?.now.root;
+    if (typeof panel?.scrollIntoView !== 'function') return;
+    if (current.bids.getBoundingClientRect?.().bottom <= 0) return;
+    panel.scrollIntoView({ block: 'nearest', behavior: reduceMotion ? 'auto' : 'smooth' });
   }
 
   return {
     render,
     update,
+    showNow,
     /** Seconds the lot lasts at normal speed; 0 for a lot that was not played. */
-    durationOf: (lotNo) => scriptFor(lotNo)?.duration ?? 0,
-    /** The script of a lot (lib/script.js), or null for a lot that was not played. */
-    scriptOf: (lotNo) => scriptFor(lotNo),
+    durationOf: (lotNo, lens = true) => scriptFor(lotNo, lens)?.duration ?? 0,
+    /** The script of a lot (lib/script.js) with that lens, or null for a lot that was not played. */
+    scriptOf: (lotNo, lens = true) => scriptFor(lotNo, lens),
+    /** The script of a lot as the three-minute version plays it, or null. */
+    recapScriptOf: (lotNo) => recapScriptFor(lotNo),
   };
 }

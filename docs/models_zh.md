@@ -21,18 +21,35 @@ uv run auction-night export runs/night-01
 
 ## 自己机器上的开源模型
 
-也可以在自己的机器上用开源模型跑一夜，不花一分钱。`configs/night_local.yaml` 让一个模型坐满六个模型座位，主持人和评委用脚本角色，所以一台模型服务就够。任何说 OpenAI 兼容接口的服务都能接：有 GPU 用 vLLM，笔记本上用 Ollama。
+也可以在自己的机器上用开源模型跑一夜，不花一分钱。`configs/night_local.yaml` 让一个模型坐满六个模型座位，主持人和评委用脚本角色，所以一台模型服务就够。任何说 OpenAI 兼容接口的服务都能接。用 vLLM：
 
 ```
 vllm serve Qwen/Qwen3-4B --served-model-name qwen3-4b --port 8001 \
   --enable-auto-tool-choice --tool-call-parser hermes --reasoning-parser qwen3
 export LOCAL_LLM_BASE_URL=http://127.0.0.1:8001/v1
-export AUCTION_NIGHT_SEED_LOCAL=$(python3 -c "import secrets; print(secrets.token_hex(16))")
-uv run auction-night run -c configs/night_local.yaml -o runs/local
-uv run auction-night export runs/local
 ```
 
-用 Ollama 的话，先 `ollama pull qwen3:4b`，把 `LOCAL_LLM_BASE_URL` 设为 `http://127.0.0.1:11434/v1`，再把配置里座位的模型写成 `model: qwen3:4b`。2026-11-02（UTC）实测：Qwen3-4B 在 vLLM 上用一张 GPU 跑完一夜用了 142 秒，139 次模型调用都一次给出有效动作。0.8B 参数的模型在多数请求里填成了别的阶段的字段，所以请用 4B 及以上的模型。
+用 Ollama 的话，在一个终端里启动服务，其余几行在另一个终端里运行：
+
+```
+OLLAMA_CONTEXT_LENGTH=8192 ollama serve
+ollama pull qwen3:4b-instruct
+ollama cp qwen3:4b-instruct qwen3-4b
+export LOCAL_LLM_BASE_URL=http://127.0.0.1:11434/v1
+```
+
+一夜里最长的请求连同回答约 4,600 个 token。显存不到 24 GiB 时，Ollama 默认的上下文只有 4,096 个 token，所以第一行把它调大。`ollama cp` 给模型加上配置里用的那个名字。
+
+然后开始这一夜：
+
+```
+export AUCTION_NIGHT_SEED_LOCAL=$(python3 -c "import secrets; print(secrets.token_hex(16))")
+uv run auction-night run -c configs/night_local.yaml -o runs/local --watch
+```
+
+想自己坐一个座位，就把 `run` 换成 `play`，再加上 `--human-seat 3`。
+
+2026-11-02（UTC）实测：Qwen3-4B 在 vLLM 上用一张 GPU 跑完一夜用了 142 秒，139 次模型调用都一次给出有效动作。2026-12-22（UTC）实测：`qwen3:4b-instruct` 在 Ollama 0.40.16 上跑完一整夜，152 次调用也都一次给出有效动作。`qwen3:4b` 这个标签是会思考的版本，同一个请求它用了 56 秒，instruct 版用了 6 秒，配置里的设置关不掉它的思考。0.8B 参数的模型在多数请求里填成了别的阶段的字段，所以请用 4B 及以上的模型。
 
 ## 成本
 

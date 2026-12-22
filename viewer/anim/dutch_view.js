@@ -27,7 +27,7 @@ function grabLine(g, model) {
 }
 
 /**
- * Mount the clock of a lot under `parent`.
+ * Mount the clock of a lot under `parent`. update(frame) returns the sentence under it.
  * ctx: {model, lens, bidThoughts}  (bidThoughts is null when the lens is off)
  */
 export function mountDutch(doc, parent, lot, ctx) {
@@ -109,6 +109,7 @@ export function mountDutch(doc, parent, lot, ctx) {
       verdictKey = key;
       renderVerdict(doc, verdictBox, frame.verdict, null, model);
     }
+    return text;
   }
 
   return { root, update, destroy: () => root.remove() };

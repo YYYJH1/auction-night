@@ -26,6 +26,10 @@
 
 回放页可以逐件播放，也有三分钟版的一夜、高光时刻列表、带评委与程序判定的颁奖页，以及主持人复盘。高光和复盘会泄露结局，所以在看完整夜之前，或者读者主动展开之前，它们保持折叠。
 
+逐件播放时，拍品卡下面的面板写着当前进展：谁在说什么，出价走到哪一步，谁以什么价格拍得。每句话按每秒 9 个字停留，先出现公开发言，再出现内心独白。落槌时回放会停住，按「继续」或空格键接着播，控制栏里的开关可以关掉这次停顿。
+
+每夜最后一件成交的盲盒，回放会在信封打开之前停下来，让观众猜谁会拍下、成交价落在哪个区间。作答或跳过之前，底牌镜头先关着。
+
 <p align="center"><picture>
 <source media="(prefers-color-scheme: dark)" srcset="assets/awards-dark.png">
 <img alt="夜号 trial-d01-r1 的颁奖页：奖项卡片，每张写着得主、依据的数字、评奖规则和下限" src="assets/awards-light.png" width="880"></picture></p>
@@ -41,7 +45,7 @@
 
 </details>
 
-回放页没有任何依赖。除了地址里指明的回放，它也可以用页面上的文件按钮打开一份回放。链接可以在 `#/n/<夜号>` 后面指明一件拍品或一个页面：`/lot/<k>`、`/recap`、`/highlights`、`/awards` 或 `/review`。本文配图和 README 动图用的那一夜在 `docs/demo/trial-d01-r1.json`。按 [试一试](../README_zh.md#试一试) 启动服务器后，打开 <http://127.0.0.1:8000/viewer/index.html?replay=../docs/demo/trial-d01-r1.json#/n/trial-d01-r1/lot/5> 就是动图里那件拍品。
+回放页没有任何依赖。除了地址里指明的回放，它也可以用页面上的文件按钮打开一份回放。链接可以在 `#/n/<夜号>` 后面指明一件拍品或一个页面：`/lot/<k>`、`/recap`、`/highlights`、`/awards` 或 `/review`。本文配图和 README 动图用的那一夜在 `docs/demo/trial-d01-r1.json`。动图里那件拍品可以直接[在线打开](https://yyyjh1.github.io/auction-night/viewer/index.html?replay=../docs/demo/trial-d01-r1.json#/n/trial-d01-r1/lot/5)。要离线看，就在仓库根目录运行 `python3 -m http.server --bind 127.0.0.1 8000`，再打开 <http://127.0.0.1:8000/viewer/index.html?replay=../docs/demo/trial-d01-r1.json#/n/trial-d01-r1/lot/5>。
 
 ## 怎么搭的
 

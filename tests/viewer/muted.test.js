@@ -109,13 +109,13 @@ test('the line says from which lot and which seats, and does not call the silenc
   assert.ok(!text.includes('弃权'));
 });
 
-test('the line comes right after the lot card, before the note of the lens', () => {
+test('the line comes after the lot card and the panel, before the note of the lens', () => {
   const model = indexReplay(cutReplay());
   const { root, stage } = build(model);
   stage.render(9, true);
   assert.deepEqual(
     [...root.children].map((c) => c.className.split(' ')[0]),
-    ['lot-card', 'cap-note', 'lens-note', 'bids', 'overlay', 'seats', 'chat-box', 'host'],
+    ['lot-card', 'now', 'cap-note', 'lens-note', 'bids', 'overlay', 'seats', 'chat-box', 'host'],
   );
 });
 
@@ -124,7 +124,7 @@ test('a lot the gate did not touch is drawn as before', () => {
   stage.render(3, true);
   assert.deepEqual(
     [...root.children].map((c) => c.className.split(' ')[0]),
-    ['lot-card', 'lens-note', 'bids', 'overlay', 'seats', 'chat-box', 'host'],
+    ['lot-card', 'now', 'lens-note', 'bids', 'overlay', 'seats', 'chat-box', 'host'],
   );
 });
 

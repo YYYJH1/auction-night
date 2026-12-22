@@ -22,7 +22,7 @@ node tools/readme_assets/build.mjs
 
 ## 回放页的配图
 
-`capture_replay.mjs` 在 127.0.0.1 上启动一个文件服务器（端口由系统选定），服务器提供 `viewer/` 和回放文件。它通过 Chrome DevTools Protocol 驱动浏览器里的回放页，并截图。生成 GIF 时，它按分镜脚本走（拍品卡、几句聊天、出价和落槌、主持人），再让 ffmpeg 根据这些帧的调色板制作 GIF。页面处于暂停状态，由它自己的进度条推动，所以同一份回放得到同样的帧。
+`capture_replay.mjs` 在 127.0.0.1 上启动一个文件服务器（端口由系统选定），服务器提供 `viewer/` 和回放文件。它通过 Chrome DevTools Protocol 驱动浏览器里的回放页，并截图。生成 GIF 时，它按分镜脚本走（几句发言和下面的独白、出价、落槌暂停、开箱、主持人），再让 ffmpeg 根据这些帧的调色板制作 GIF。页面处于暂停状态，由它自己的进度条推动，所以同一份回放得到同样的帧。
 
 回放页的配图是 README 里的拍品 GIF，以及 [docs/how-it-works_zh.md](../../docs/how-it-works_zh.md) 里的颁奖页和复盘页，每张都有浅色和深色两个主题：
 
@@ -37,7 +37,7 @@ done
 
 要换一夜，把 `R` 指向它的 `replay.json`，并用 `--lot` 选择拍品。
 
-- `--lines N` 设置 GIF 显示几句聊天（默认 4）。`--fps` 和 `--width` 设置帧率（10）和宽度（960）。`--height` 设置每张图的高度（600）。GIF 的大小必须在 `--max-mb`（4）以内。脚本会不断减少颜色数，直到满足。
+- `--lines N` 设置 GIF 显示几句发言（默认 3）。`--fps` 和 `--width` 设置帧率（10）和宽度（960）。`--height` 设置每张图的高度（600）。GIF 的大小必须在 `--max-mb`（4）以内。脚本会不断减少颜色数，直到满足。
 - 拍品的静态截图使用 `--scene card|chat|bids|seats|host` 和 `--at <seconds>|end`。`--lens off` 会隐藏底牌。
 - 回放页只有中文界面，所以 `--lang` 只设置浏览器的区域设置。
 - `--help` 列出全部选项。

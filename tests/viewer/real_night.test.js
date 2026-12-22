@@ -209,11 +209,15 @@ test('every lot plays to its end with the lens on and off, and the stage draws o
   }
 });
 
-test('the length of a lot does not depend on the lens', () => {
+test('with the lens a lot is never shorter than without it, since there is more to read', () => {
   const m = model();
+  const doc = new FakeDocument();
+  const stage = createStage(doc, doc.createElement('main'), m);
   for (const lot of m.lots) {
     const plain = animationFor(lot.format).duration(lot);
     assert.ok(Number.isFinite(plain) && plain > 0, `lot ${lot.lot}`);
+    const [on, off] = [true, false].map((lens) => stage.durationOf(lot.lot, lens));
+    assert.ok(off > plain && on >= off, `lot ${lot.lot}: ${on} ${off}`);
   }
 });
 

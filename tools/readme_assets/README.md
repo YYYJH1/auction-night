@@ -22,7 +22,7 @@ writes `docs/assets/<figure>-<en|zh>-<light|dark>.png` at twice the pixel ratio.
 
 ## Pictures of the replay page
 
-`capture_replay.mjs` starts a file server on 127.0.0.1 (a port the system picks) that serves `viewer/` and the replay file, drives the replay page in the browser through the Chrome DevTools Protocol, and takes screenshots. For a GIF it follows a storyboard (the lot card, a few chat lines, the bids and the hammer, the host) and lets ffmpeg make the GIF from a palette of its frames. The page is paused and moved by its own progress bar, so the same replay gives the same frames.
+`capture_replay.mjs` starts a file server on 127.0.0.1 (a port the system picks) that serves `viewer/` and the replay file, drives the replay page in the browser through the Chrome DevTools Protocol, and takes screenshots. For a GIF it follows a storyboard (a few lines of the talk with the thoughts under them, the bids, the stop at the hammer, the box that opens, the host) and lets ffmpeg make the GIF from a palette of its frames. The page is paused and moved by its own progress bar, so the same replay gives the same frames.
 
 The pictures of the replay page are the lot GIF in the READMEs and the awards page and the review page in [docs/how-it-works.md](../../docs/how-it-works.md), each in the light and in the dark theme:
 
@@ -37,7 +37,7 @@ done
 
 For another night, point `R` at its `replay.json` and choose the lot with `--lot`.
 
-- `--lines N` sets how many chat lines the GIF shows (default 4), `--fps` and `--width` the frame rate (10) and the width (960), and `--height` the height of every picture (600). A GIF has to stay under `--max-mb` (4), and the script lowers the number of colours until it does.
+- `--lines N` sets how many lines of the talk the GIF shows (default 3), `--fps` and `--width` the frame rate (10) and the width (960), and `--height` the height of every picture (600). A GIF has to stay under `--max-mb` (4), and the script lowers the number of colours until it does.
 - A still of a lot takes `--scene card|chat|bids|seats|host` and `--at <seconds>|end`. `--lens off` hides the hole cards.
 - The replay page has a Chinese interface only, so `--lang` only sets the locale of the browser.
 - `--help` lists every option.

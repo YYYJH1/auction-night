@@ -4,7 +4,8 @@
 
   What it shows, in this order
     the title, a one-line description and the GIF of lot 5 of the demo night;
-    "Start here": three links into the replay page (that lot, the three-minute version, the awards);
+    "Start here": four links into the replay page (the lot where the reader guesses first, a lot
+    with every thought, the three-minute version, the awards);
     the selected season: its leaderboard and replay cards, with a deck filter for multiple decks;
     how to run a night yourself, and the footer with the repository and the license.
   The page is in Chinese and in English, with the language buttons in the top right corner. It
@@ -68,7 +69,14 @@
       <section class="block" aria-labelledby="start-title">
         <h2 id="start-title" data-i18n="start.title"></h2>
         <p class="note" data-i18n="start.note"></p>
-        <ul class="cards">
+        <ul class="cards cards-start">
+          <li>
+            <a class="card" href="viewer/index.html?replay=../docs/demo/trial-d01-r1.json#/n/trial-d01-r1/lot/10">
+              <strong class="card-title" data-i18n="start.guess.title"></strong>
+              <span class="card-body" data-i18n="start.guess.body"></span>
+              <span class="go" data-i18n="start.guess.go"></span>
+            </a>
+          </li>
           <li>
             <a class="card" href="viewer/index.html?replay=../docs/demo/trial-d01-r1.json#/n/trial-d01-r1/lot/5">
               <strong class="card-title" data-i18n="start.lot.title"></strong>

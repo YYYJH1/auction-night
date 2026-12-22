@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { frameAt, TIMING } from '../../viewer/anim/envelopes.js';
+import { TIMING } from '../../viewer/anim/envelopes.js';
 import { lensFor } from '../../viewer/lib/lens.js';
 import { indexReplay } from '../../viewer/lib/replay.js';
 import { formatHash } from '../../viewer/lib/route.js';
@@ -33,12 +33,12 @@ function lotEnd(stage, lotNo) {
 
 // ------------------------------------------------------------------------------ the page
 
-test('the stage shows the lot card, the bids, the overlay, the seats, the chat and the host', () => {
+test('the stage shows the lot card, the panel, the bids, the overlay, the seats, the chat and the host', () => {
   const { root, stage } = build(sealed);
   stage.render(2, true);
   assert.deepEqual(
     [...root.children].map((c) => c.className.split(' ')[0]),
-    ['lot-card', 'lens-note', 'bids', 'overlay', 'seats', 'chat-box', 'host'],
+    ['lot-card', 'now', 'lens-note', 'bids', 'overlay', 'seats', 'chat-box', 'host'],
   );
   const card = one(root, '.lot-card');
   for (const part of ['永远指向昨天的指南针', '机械', '档位 200', '密封二价', '第 2 / 4 件', '🧭']) assert.ok(text(card).includes(part), part);
@@ -199,8 +199,7 @@ test('at the start of a lot no line is shown and every envelope is closed and em
 test('lines appear as the script reaches them, and the speaker is marked', () => {
   const { root, stage } = build(sealed);
   stage.render(1, true);
-  const lot = sealed.lot(1);
-  const script = buildScript(lot, 20);
+  const script = stage.scriptOf(1);
   const talks = script.beats.filter((b) => b.kind === 'talk');
   talks.forEach((beat, i) => {
     stage.update(beat.start + 0.01);
@@ -213,7 +212,7 @@ test('lines appear as the script reaches them, and the speaker is marked', () =>
     assert.equal(text(one(card, '.seat-state')), STR.stage.spoke);
     const mono = one(visible.at(-1), '.thought.mono');
     if (mono) assert.ok(mono.classList.contains('is-pending'), 'the monologue follows a moment later');
-    stage.update(beat.start + BEATS.thoughtDelay + 0.01);
+    stage.update((beat.thoughtAt ?? beat.start + BEATS.thoughtDelay) + 0.01);
     if (mono) assert.ok(!mono.classList.contains('is-pending'));
   });
 });
@@ -222,7 +221,7 @@ test('the envelopes sit in seat order and open in bid order', () => {
   const { root, stage } = build(sealed);
   stage.render(1, true);
   assert.deepEqual(all(root, '.env').map((e) => e.getAttribute('data-seat')), ['1', '2', '3', '4', '5', '6']);
-  const script = buildScript(sealed.lot(1), frameAt(sealed.lot(1), 0).duration);
+  const script = stage.scriptOf(1);
   const opened = [];
   for (let t = script.bidStart; t < script.duration; t += 0.05) {
     stage.update(t);
@@ -287,23 +286,23 @@ test('without the lens an abstention and a clamp look like the plain bids that e
 test('the blind box opens only after the hammer', () => {
   const { root, stage } = build(sealed);
   stage.render(4, true);
-  const lot = sealed.lot(4);
-  const script = buildScript(lot, frameAt(lot, 0).duration);
+  const script = stage.scriptOf(4);
   const { verdictAt, revealAt } = { verdictAt: script.bidStart + TIMING.intro + 6 * (TIMING.open + TIMING.gap), revealAt: script.bidStart + TIMING.intro + 6 * (TIMING.open + TIMING.gap) + TIMING.verdict };
   stage.update(verdictAt + 0.1);
-  assert.equal(all(root, '.reveal').length, 0);
-  assert.equal(all(root, '.verdict-main').length, 1);
+  assert.equal(all(root, '.reveal').length, 0, 'neither under the bids nor in the panel');
+  assert.equal(all(root, '.bids .verdict-main').length, 1);
+  assert.equal(all(root, '.now .verdict-main').length, 1);
   stage.update(revealAt + 0.1);
-  assert.equal(all(root, '.reveal').length, 1);
-  assert.equal(text(one(root, '.reveal-main')), '📦 开箱：真值是 176');
-  assert.ok(text(one(root, '.reveal')).includes(STR.bids.over(14)));
+  assert.equal(all(root, '.bids .reveal').length, 1);
+  assert.equal(all(root, '.now .reveal').length, 1);
+  assert.equal(text(one(root, '.bids .reveal-main')), '📦 开箱：真值是 176');
+  assert.ok(text(one(root, '.bids .reveal')).includes(STR.bids.over(14)));
 });
 
 test('reduced motion: an envelope is either shut or open, never half', () => {
   const { root, stage } = build(sealed, { reduceMotion: true });
   stage.render(1, true);
-  const lot = sealed.lot(1);
-  const script = buildScript(lot, frameAt(lot, 0).duration);
+  const script = stage.scriptOf(1);
   const seen = new Set();
   for (let t = script.bidStart; t < script.duration; t += 0.05) {
     stage.update(t);
@@ -315,7 +314,7 @@ test('reduced motion: an envelope is either shut or open, never half', () => {
 test('without reduced motion the flap swings through the values in between', () => {
   const { root, stage } = build(sealed);
   stage.render(1, true);
-  const script = buildScript(sealed.lot(1), frameAt(sealed.lot(1), 0).duration);
+  const script = stage.scriptOf(1);
   stage.update(script.bidStart + TIMING.intro + TIMING.open / 2);
   const values = all(root, '.env').map((e) => e.style.getPropertyValue('--open'));
   assert.ok(values.includes('0.5'), values.join());
@@ -414,6 +413,9 @@ const ALLOWED_TAGS = new Set([
 const ALLOWED_ATTRIBUTES = new Set([
   'class', 'data-seat', 'data-phase', 'data-term', 'role', 'aria-label', 'aria-live', 'aria-hidden',
   'aria-controls', 'aria-expanded', 'type', 'id', 'hidden', 'tabindex', 'scope', 'title',
+  // the question card of the blind box: its two groups are labelled, a choice is marked, and the
+  // button that takes the choice waits for one
+  'aria-labelledby', 'aria-pressed', 'disabled',
 ]);
 // The only hover hints on a lot are the meanings of the glossary terms, which are constants.
 const HINTS = new Set(STR.glossary.map((item) => item.text));
@@ -427,7 +429,7 @@ function assertInert(root, label) {
     if (name === 'data-seat') assert.match(value, /^[1-8]$/, label);
     if (name === 'data-term') assert.match(value, /^[a-z-]+$/, label);
     if (name === 'type') assert.equal(value, 'button', label);
-    if (name === 'id') assert.equal(value, 'glossary', label);
+    if (name === 'id') assert.match(value, /^(?:glossary|guess-who|guess-price)$/, label);
     if (name === 'scope') assert.match(value, /^(?:col|row)$/, label);
     if (name === 'title') assert.ok(HINTS.has(value), `${label}: a hover hint that is not a glossary text: ${value}`);
     if (name === 'tabindex') assert.equal(value, '-1', label);

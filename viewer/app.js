@@ -15,17 +15,27 @@
 // the same way, and its previous and next buttons move between segments. The lens and the
 // speed are shared: both states always agree on them. A part is chosen by the address, so the
 // links of the top bar, the back button and a pasted link all work the same way.
+//
+// The lots are paced for reading (lib/script.js) and stop at the hammer until told to go on; the
+// recap keeps its own pace and never stops. The clock runs while the state says it is moving
+// (isMoving), so a stop asks for no frames.
+//
+// One lot of a night asks the audience how it will end (lib/guess.js, lib/state.js). While the
+// question is open that lot is shown with the lens shut (lensShown). A part that shows the
+// result of the lot in another way closes the question (spoil).
 
 import { clear, h, setAttr, setText } from './lib/dom.js';
 import { createClock } from './lib/clock.js';
 import { clock } from './lib/format.js';
+import { guessLotOf } from './lib/guess.js';
 import { momentStart } from './lib/highlights.js';
 import { fetchReplayText, parseReplay, readFileText, ReplayError } from './lib/load.js';
 import { planRecap, recapAt, segmentStart } from './lib/recap.js';
 import { formatHash, formatMomentHash, formatPageHash, PAGES, parseHash, replayParam } from './lib/route.js';
 import { cleanLine } from './lib/safe.js';
-import { initialState, reduce, SPEEDS } from './lib/state.js';
+import { initialState, isAsking, isMoving, lensShown, reduce, SPEEDS } from './lib/state.js';
 import { STR } from './lib/strings.js';
+import { pledgeBrokenOn } from './lib/verdicts.js';
 import { mountAwards } from './ui/awards.js';
 import { mountHighlights } from './ui/highlights.js';
 import { mountLotList } from './ui/lotlist.js';
@@ -49,6 +59,7 @@ const els = {
   scrub: byId('scrub'),
   time: byId('time'),
   lens: byId('lens'),
+  halt: byId('halt'),
   file: byId('file'),
   fileLabel: byId('file-label'),
   panel: byId('panel'),
@@ -73,9 +84,11 @@ let revealed = false; // the spoiler gate of the highlights and of the review is
 let shownRecap = null; // {index, lens}: what the stage shows while the recap plays
 let latestLoad = 0;
 
-const playing = () => (view === 'lots' ? state.playing : view === 'recap' ? recapState.playing : false);
+const playing = () => (view === 'lots' ? isMoving(state) : view === 'recap' ? isMoving(recapState) : false);
 // The parts that are a page in the place of the stage: nothing plays there.
 const isPage = (name) => name === 'highlights' || name === 'awards' || name === 'review';
+// The viewer has the lens on and the open question keeps it shut.
+const veiled = (s) => s.lens && !lensShown(s);
 
 // One clock drives playback. It asks the browser for a frame, turns the time since the last
 // frame into a tick, and goes on while the page is playing.
@@ -151,9 +164,17 @@ function initControls() {
   els.prev.addEventListener('click', () => step(-1));
   els.next.addEventListener('click', () => step(1));
   els.play.addEventListener('click', () => dispatch({ type: 'toggle' }));
-  els.lens.addEventListener('click', () => dispatch({ type: 'lens', value: !state.lens }));
+  els.lens.addEventListener('click', () => {
+    // On the lot of the open question the button shows the lens shut: pressing it gives the
+    // question up and opens the lens.
+    if (view === 'lots' && session !== null && isAsking(state)) {
+      dispatch({ type: 'answer', skip: true });
+      dispatch({ type: 'lens', value: true });
+    } else dispatch({ type: 'lens', value: !state.lens });
+  });
+  els.halt.addEventListener('click', () => dispatch({ type: 'halt', value: !state.halt }));
   els.scrub.addEventListener('input', () => {
-    const length = view === 'recap' ? session.recap.plan.length : session.ctx.durationOf(state.lot);
+    const length = view === 'recap' ? session.recap.plan.length : session.ctx.durationOf(state.lot, lensShown(state));
     dispatch({ type: 'seek', t: (Number(els.scrub.value) / 1000) * length });
   });
 }
@@ -172,21 +193,29 @@ function step(direction) {
 function syncControls() {
   const pages = isPage(view);
   els.transport.hidden = pages;
-  setText(els.lens, `${state.lens ? '●' : '○'} ${STR.lens.label}`);
-  setAttr(els.lens, 'aria-checked', state.lens);
+  const lens = view === 'lots' ? lensShown(state) : state.lens;
+  setText(els.lens, `${lens ? '●' : '○'} ${STR.lens.label}`);
+  setAttr(els.lens, 'aria-checked', lens);
   session.views.update(view, state.lot);
   if (pages) return;
   const recap = view === 'recap';
   const current = recap ? recapState : state;
-  const length = recap ? session.recap.plan.length : session.ctx.durationOf(state.lot);
+  const length = recap ? session.recap.plan.length : session.ctx.durationOf(state.lot, lensShown(state));
+  const moving = isMoving(current);
   setText(els.prev, `‹ ${recap ? STR.controls.prevSegment : STR.controls.prev}`);
   setText(els.next, `${recap ? STR.controls.nextSegment : STR.controls.next} ›`);
-  setText(els.play, current.playing ? `⏸ ${STR.controls.pause}` : `▶ ${STR.controls.play}`);
-  setAttr(els.play, 'aria-pressed', current.playing);
+  setText(els.play, moving ? `⏸ ${STR.controls.pause}` : `▶ ${current.hold === null ? STR.controls.play : STR.controls.go}`);
+  setAttr(els.play, 'aria-pressed', moving);
+  // The recap never stops, so it has no switch for that.
+  els.halt.hidden = recap;
+  setText(els.halt, `${state.halt ? '●' : '○'} ${STR.controls.halt}`);
+  setAttr(els.halt, 'aria-checked', state.halt);
   for (const { speed, button } of speedButtons) setAttr(button, 'aria-pressed', speed === current.speed);
   setAttr(els.scrub, 'aria-label', recap ? STR.recap.seek : STR.controls.seek);
   const place = String(Math.round((current.t / length) * 1000));
-  if (doc.activeElement !== els.scrub && els.scrub.value !== place) els.scrub.value = place;
+  // A reader who drags the bar keeps it, except when the question stops it short.
+  const held = doc.activeElement === els.scrub && current.hold !== 'guess';
+  if (!held && els.scrub.value !== place) els.scrub.value = place;
   setText(els.time, `${clock(current.t)} / ${clock(length)}`);
 }
 
@@ -212,6 +241,7 @@ function dispatch(action) {
     else if (view === 'recap') refreshRecap(false);
     else renderPage();
     if (action.type === 'speed') syncControls();
+    if (playing()) frames.start();
     return;
   }
   if (view === 'lots') dispatchLots(action);
@@ -227,8 +257,10 @@ function dispatchLots(action) {
     else history.replaceState(null, '', effect.hash);
   }
   refresh(before);
+  // A stop, at the hammer or at the question, brings the panel into view, once.
+  if (state.hold !== null && (before.hold !== state.hold || before.lot !== state.lot)) session.stage.showNow();
   noteEnd();
-  if (state.playing) frames.start();
+  if (isMoving(state)) frames.start();
 }
 
 function dispatchRecap(action) {
@@ -236,36 +268,43 @@ function dispatchRecap(action) {
   recapState = reduce(recapState, action, session.recap.ctx).state;
   refreshRecap(false);
   noteEnd();
-  if (recapState.playing) frames.start();
+  if (isMoving(recapState)) frames.start();
 }
 
 /** Reaching the end of the last lot, or of the recap, opens the highlights and the review. */
 function noteEnd() {
   if (revealed) return;
   const last = session.model.lotNos.at(-1);
-  const lotsOver = view === 'lots' && !state.playing && state.lot === last && state.t >= session.ctx.durationOf(last);
-  const recapOver = view === 'recap' && !recapState.playing && recapState.t >= session.recap.plan.length;
+  const lotsOver = view === 'lots' && !isMoving(state) && state.lot === last && state.t >= session.ctx.durationOf(last, lensShown(state));
+  const recapOver = view === 'recap' && !isMoving(recapState) && recapState.t >= session.recap.plan.length;
   if (lotsOver || recapOver) revealed = true;
 }
 
 function refresh(before) {
   const { stage, lotList, visited } = session;
-  if (before === null || before.lot !== state.lot || before.lens !== state.lens) {
-    stage.render(state.lot, state.lens, { opening: true });
+  const lens = lensShown(state);
+  if (before === null || before.lot !== state.lot || lensShown(before) !== lens || veiled(before) !== veiled(state)) {
+    stage.render(state.lot, lens, { opening: true, veiled: veiled(state) });
     visited.add(state.lot);
     lotList.update(state.lot, visited);
   }
-  stage.update(state.t);
+  stage.update(state.t, { hold: state.hold, guess: state.guess });
   syncControls();
+}
+
+/** The result of the lot of the question has been shown another way: nothing left to ask. */
+function spoil() {
+  state = reduce(state, { type: 'spoil' }, session.ctx).state;
 }
 
 function refreshRecap(force) {
   const { stage, lotList, visited, recap } = session;
   const at = recapAt(recap.plan, recapState.t);
   if (at.segment === null) return;
+  if (at.segment.lot === state.guess?.lot) spoil();
   if (force || shownRecap === null || shownRecap.index !== at.index || shownRecap.lens !== recapState.lens) {
     shownRecap = { index: at.index, lens: recapState.lens };
-    stage.render(at.segment.lot, recapState.lens);
+    stage.render(at.segment.lot, recapState.lens, { recap: true });
     recap.bar.show(at.segment, recapState.lens);
     visited.add(at.segment.lot);
     lotList.update(at.segment.lot, visited);
@@ -287,6 +326,10 @@ function renderPage() {
     renderPage();
     els.page.focus?.({ preventScroll: true }); // the button that was pressed is gone
   };
+  // Unfolded, the highlights and the review tell how every lot ended. The awards tell it of the
+  // lot of the question only when a pledge on that lot was broken.
+  const tells = { highlights: revealed, review: revealed, awards: pledgeBrokenOn(model, state.guess?.lot) };
+  if (tells[view]) spoil();
   if (view === 'awards') {
     mountAwards(doc, els.page, model, { lens: state.lens });
   } else if (view === 'highlights') {
@@ -321,12 +364,12 @@ function setView(next) {
   if (view === 'lots') {
     refresh(null);
     if (fellBack) history.replaceState(null, '', formatHash(session.model.night.id, state.lot));
-    if (state.playing) frames.start();
+    if (isMoving(state)) frames.start();
   } else if (view === 'recap') {
-    recapState = { lot: 1, t: 0, playing: !reduceMotion, speed: state.speed, lens: state.lens };
+    recapState = { lot: 1, t: 0, playing: !reduceMotion, speed: state.speed, lens: state.lens, halt: false, hold: null, guess: null };
     shownRecap = null;
     refreshRecap(true);
-    if (recapState.playing) frames.start();
+    if (isMoving(recapState)) frames.start();
   } else {
     session.lotList.update(null, session.visited);
     renderPage();
@@ -349,11 +392,11 @@ function followAddress() {
 }
 
 /** The lot and time of a highlight on the clock of its lot, or null when it cannot be played. */
-function momentOf(model, stage, id) {
+function momentOf(model, stage, id, lens) {
   const light = model.highlight(id);
   if (light === null || light.lot === null) return null;
   const lot = model.lot(light.lot);
-  const script = stage.scriptOf(light.lot);
+  const script = stage.scriptOf(light.lot, lens);
   if (lot === null || script === null) return null;
   return { lot: light.lot, t: momentStart(lot, script, light) };
 }
@@ -363,16 +406,18 @@ function momentOf(model, stage, id) {
 function start(model, { honourHash, localFile }) {
   frames.stop();
   const nightId = model.night.id;
-  const stage = createStage(doc, els.lotStage, model, { reduceMotion });
+  const stage = createStage(doc, els.lotStage, model, { reduceMotion, act: dispatch });
   clear(els.lotList);
   const lotList = mountLotList(doc, els.lotList, model);
-  const plan = planRecap(model, stage.scriptOf);
+  const plan = planRecap(model, stage.recapScriptOf);
   const ctx = {
     nightId,
     lotNos: model.lotNos,
     durationOf: stage.durationOf,
-    momentOf: (id) => momentOf(model, stage, id),
+    scriptOf: stage.scriptOf,
+    momentOf: (id, lens) => momentOf(model, stage, id, lens),
     reducedMotion: reduceMotion,
+    guessLot: guessLotOf(model),
   };
   const recapCtx = { nightId, lotNos: [1], durationOf: () => plan.length };
   clear(els.views);
@@ -390,9 +435,10 @@ function start(model, { honourHash, localFile }) {
   };
 
   const link = honourHash ? parseHash(window.location.hash) : null;
-  const moment = link?.moment == null ? null : momentOf(model, stage, link.moment);
-  state = initialState(ctx, { lot: moment?.lot ?? link?.lot ?? null, at: moment?.t ?? 0, reducedMotion: reduceMotion });
-  recapState = { lot: 1, t: 0, playing: false, speed: 1, lens: state.lens };
+  const moment = link?.moment == null ? null : momentOf(model, stage, link.moment, true); // a night opens with the lens on
+  const asked = { lot: moment?.lot ?? link?.lot ?? null, at: moment?.t ?? 0, moment: moment !== null };
+  state = initialState(ctx, { ...asked, reducedMotion: reduceMotion });
+  recapState = { lot: 1, t: 0, playing: false, speed: 1, lens: state.lens, halt: false, hold: null, guess: null };
   const opening = PAGES.includes(link?.view) && (link.view !== 'recap' || plan.segments.length > 0) ? link.view : 'lots';
   view = 'lots';
   revealed = false;
@@ -423,7 +469,7 @@ function start(model, { honourHash, localFile }) {
     hidePanel();
   }
   refresh(null);
-  if (state.playing) frames.start();
+  if (isMoving(state)) frames.start();
   if (opening !== 'lots') setView(opening);
 }
 

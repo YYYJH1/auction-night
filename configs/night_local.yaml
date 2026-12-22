@@ -9,8 +9,10 @@
 #   vllm serve Qwen/Qwen3-4B --served-model-name qwen3-4b --port 8001 \
 #     --enable-auto-tool-choice --tool-call-parser hermes --reasoning-parser qwen3
 #   export LOCAL_LLM_BASE_URL=http://127.0.0.1:8001/v1
-# With Ollama, pull the model and write `model: qwen3:4b` in the seats below:
-#   ollama pull qwen3:4b
+# With Ollama, raise the context and give the model the name that the seats below use:
+#   OLLAMA_CONTEXT_LENGTH=8192 ollama serve
+#   ollama pull qwen3:4b-instruct
+#   ollama cp qwen3:4b-instruct qwen3-4b
 #   export LOCAL_LLM_BASE_URL=http://127.0.0.1:11434/v1
 #
 # On 2026-11-02 (UTC) Qwen3-4B on vLLM played this night in 142 s on one GPU. All 139 model calls gave

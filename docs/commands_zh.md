@@ -2,7 +2,7 @@
 
 # 命令
 
-`uv run auction-night <命令> --help` 列出一个命令的全部选项。命令成功时退出状态为 0，用法错误或遇到无法使用的文件时为 2。`replay` 和 `export` 在拒绝一夜时退出状态为 1，`show` 在某个节目层模型没有任何回答、费用上限拦下调用或这一夜重放不一致时也是 1，`seeds reveal` 和 `seeds verify` 在种子打不开承诺或核对不通过时同样是 1。
+`uv run auction-night <命令> --help` 列出一个命令的全部选项。命令成功时退出状态为 0，用法错误或遇到无法使用的文件时为 2。`replay`、`export` 和 `watch` 在拒绝一夜时退出状态为 1，`show` 在某个节目层模型没有任何回答、费用上限拦下调用或这一夜重放不一致时也是 1，`seeds reveal` 和 `seeds verify` 在种子打不开承诺或核对不通过时同样是 1。
 
 | 命令 | 作用 |
 | --- | --- |
@@ -13,6 +13,7 @@
 | `estimate -c configs/night_bailian.yaml` | 在开跑前估算一夜的 token 数和美元费用。见 [models_zh.md](models_zh.md) 的“成本”一节。 |
 | `season runs/mock` | 从已跑完的夜目录建积分榜（每夜平均盈余，带 bootstrap 名次区间），读每个目录里的 `events.jsonl` 和 `config.yaml`。 |
 | `export runs/mock` | 把已录下的一夜导出成回放页播放的 `replay.json`。这一夜用录像带重跑，所有公开文字都过内容闸门。被拒绝时（闸门拦下，或重放和日志对不上）不写文件，退出状态为 1。 |
+| `watch runs/mock` | 在浏览器里看一夜的回放。目录里没有 `replay.json`，或者它和现在的日志对不上时，先照 `export` 的默认选项导出一次。然后在本机提供回放页，打印能直接打开的地址，按 Ctrl-C 结束。默认用 8000 端口，被占用时换一个空闲端口，也可以用 `--port` 指定。`run` 和 `play` 加上 `--watch`，跑完会自动做这一步。 |
 | `show runs/night-01` | 对一夜已录下的比赛调用节目层的模型，并把它们的回答录下来。主持人、两位评委和内容分类器在赛后工作，`export` 从不调用它们：其中某一个是模型时，`export` 从运行目录里的 `host_calls.jsonl`、`judge_calls.jsonl` 或 `scan_calls.jsonl` 读它的回答，这几个文件由 `show` 写出。这一夜用录像带重跑，所以选手座位不调用任何模型。模拟角色当场照常运行，不留文件。调用按价目表计费，`limits.max_cost_per_night_usd` 同样限制节目层自己能花多少。某个模型没有任何回答，或费用上限拦下调用时，不写任何文件，退出状态为 1。已有的录像带需要 `--overwrite` 才会被替换。 |
 | `seeds` | 管一个赛季的种子承诺。`seeds new` 为每副牌抽一个秘密种子，写出赛前要公布的承诺，种子本身存进仓库之外的私密文件。`seeds plan` 写出每一夜的配置，`seeds env` 打印让一夜拿到种子的那一行，`seeds reveal` 在赛后打开承诺，`seeds verify --commitments seasons/s1/commitments.json --seeds seasons/s1/seeds.json seasons/s1` 把承诺和各夜对照核对，并重新算一遍各夜的牌。各步怎样衔接，见 [TRANSPARENCY_zh.md](../TRANSPARENCY_zh.md) 里的“种子承诺”一节。 |
 
@@ -22,7 +23,7 @@
 报告会列出每组样本数，并用各类 token 的第 50 和第 90 百分位估算。样本取自用量完整的动作，包含重试的用量。
 节目层及缺少匹配样本的阶段使用基础估算。
 
-覆盖重跑后，如果已有回放的日志摘要缺失或过期，`run` 和 `play` 会给出提示。再运行一次 `export` 即可刷新回放。
+覆盖重跑后，如果已有回放的日志摘要缺失或过期，`run` 和 `play` 会给出提示。再运行一次 `export` 即可刷新回放，`watch` 遇到过期的回放会自己刷新。
 
 ## 开发
 

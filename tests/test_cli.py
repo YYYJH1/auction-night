@@ -6,8 +6,10 @@ tests/show/test_show_showrun.py, and the rest below. The export itself is tested
 """
 
 import json
+import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 from collections.abc import Callable
@@ -19,10 +21,11 @@ import yaml
 from typer.testing import CliRunner
 
 import auction_night.cli as cli
+import auction_night.serve as serve
 from auction_night.cli import app
 from auction_night.contracts import Replay, sha256_digest
 
-COMMANDS = ["run", "replay", "play", "simulate", "estimate", "season", "export", "show"]
+COMMANDS = ["run", "replay", "play", "simulate", "estimate", "season", "export", "watch", "show"]
 
 runner = CliRunner()
 
@@ -175,8 +178,9 @@ def test_run_plays_the_mock_night_and_writes_the_log_and_the_cassette(
     assert [line.split(":")[0] for line in lines[2:10]] == [
         f"  seat {n} {name}" for n, name in enumerate(names, 1)
     ]
-    assert lines[-2] == f"saved the configuration as {out / 'config.yaml'}"
-    assert lines[-1] == f"wrote {out / 'events.jsonl'} and {out / 'calls.jsonl'}"
+    assert lines[-3] == f"saved the configuration as {out / 'config.yaml'}"
+    assert lines[-2] == f"wrote {out / 'events.jsonl'} and {out / 'calls.jsonl'}"
+    assert lines[-1] == f"to see the replay: auction-night watch {out}"
     assert sorted(path.name for path in out.iterdir()) == [
         "calls.jsonl",
         "config.yaml",
@@ -630,10 +634,11 @@ def test_play_takes_a_seat_and_writes_the_log_the_cassette_and_the_inputs(
     lines = output.splitlines()
     assert "night mock-0001: completed" in lines
     assert not any(line.startswith("  seat ") for line in lines)  # the scores are shown in Chinese
-    assert lines[-2] == f"saved the configuration as {out / 'config.yaml'}"
-    assert lines[-1] == (
+    assert lines[-3] == f"saved the configuration as {out / 'config.yaml'}"
+    assert lines[-2] == (
         f"wrote {out / 'events.jsonl'}, {out / 'calls.jsonl'} and {out / 'human.jsonl'}"
     )
+    assert lines[-1] == f"to see the replay: auction-night watch {out}"
     tape = (out / "human.jsonl").read_text(encoding="utf-8").splitlines()
     assert len(tape) == 1 + 24 and '"seat":3' in tape[0]
 
@@ -1398,6 +1403,389 @@ def test_the_module_entry_point_exports_with_a_clearance(tmp_path: Path) -> None
     assert done.stderr == "" and "6 finding(s) cleared by hand" in done.stdout
     manifest = json.loads((tmp_path / "replay.json").read_text(encoding="utf-8"))["manifest"]
     assert [c["path"] for c in manifest["cleared_findings"]] == places
+
+
+# ------------------------------------------------------------------------------------ watch
+#
+# The server is tested in tests/test_serve.py. Here: what a command does to a night before it
+# serves it, what it prints and how it ends. Every server is stopped at once, as by Ctrl-C.
+
+PAGE = CONFIGS.parent / "viewer"
+HOSTED = "https://yyyjh1.github.io/auction-night/viewer/index.html"
+
+
+@pytest.fixture
+def served(monkeypatch: pytest.MonkeyPatch) -> list[serve.ReplayServer]:
+    """The servers that were started, each interrupted at once. The default port is any free one,
+    so that no test needs port 8000 to be free."""
+    servers: list[serve.ReplayServer] = []
+
+    def interrupted(server: serve.ReplayServer, poll_interval: float = 0.5) -> None:
+        servers.append(server)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(serve.ReplayServer, "serve_forever", interrupted)
+    monkeypatch.setattr(serve, "DEFAULT_PORT", 0)
+    return servers
+
+
+def watch_args(run_dir: Path, *extra: str | Path) -> list[str]:
+    return ["watch", str(run_dir), *(str(arg) for arg in extra)]
+
+
+def assert_served(output: str, server: serve.ReplayServer, night: Path) -> None:
+    """``server`` was for ``night``, its address came last, and it is closed."""
+    assert server.replay == night / "replay.json" and server.viewer == PAGE
+    assert output.endswith(f"the replay is at {server.address}\npress Ctrl-C to stop\n"), output
+    assert server.socket.fileno() == -1
+
+
+def exported(night: Path) -> Path:
+    result = runner.invoke(app, export_args(night))
+    assert result.exit_code == 0, result.output
+    return night / "replay.json"
+
+
+def set_events_hash(replay: Path, value: str | None) -> None:
+    """Rewrite the events_hash of a replay, or take it away as an older version left it."""
+    data = json.loads(replay.read_text(encoding="utf-8"))
+    del data["manifest"]["events_hash"]
+    if value is not None:
+        data["manifest"]["events_hash"] = value
+    replay.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+
+def frozen(path: Path) -> tuple[bytes, int]:
+    """The bytes and the time of a file, the time set far in the past first."""
+    os.utime(path, (1_000_000_000, 1_000_000_000))
+    return path.read_bytes(), path.stat().st_mtime_ns
+
+
+def test_watch_exports_a_night_that_has_no_replay_and_serves_it(
+    night_copy: Path, tmp_path: Path, served: list[serve.ReplayServer]
+) -> None:
+    result = runner.invoke(app, watch_args(night_copy))
+    assert result.exit_code == 0, result.output
+    [server] = served
+    assert_served(result.output, server, night_copy)
+    target = night_copy / "replay.json"
+    assert re.fullmatch(
+        rf"wrote {re.escape(str(target))} \(\d+ bytes, 12 lots\); "
+        r"content scan: \d+ texts read, nothing found",
+        result.output.splitlines()[0],
+    ), result.output
+    # the options that `export RUN_DIR` has when none is given: the same bytes
+    assert runner.invoke(app, export_args(night_copy, "-o", tmp_path / "a.json")).exit_code == 0
+    assert target.read_bytes() == (tmp_path / "a.json").read_bytes()
+
+
+@pytest.mark.parametrize("content", [b"{}\n", b"not json", b"\xff\xfe"])
+def test_watch_exports_again_over_a_replay_that_cannot_be_read(
+    night_copy: Path, served: list[serve.ReplayServer], content: bytes
+) -> None:
+    target = night_copy / "replay.json"
+    target.write_bytes(content)
+    result = runner.invoke(app, watch_args(night_copy))
+    assert result.exit_code == 0, result.output
+    assert f"wrote {target} " in result.output and "warning" not in result.output
+    assert Replay.model_validate_json(target.read_bytes()).night.id == "mock-0001"
+    assert len(served) == 1
+
+
+def test_watch_exports_again_when_the_replay_was_made_from_another_log(
+    night_copy: Path, served: list[serve.ReplayServer]
+) -> None:
+    target = exported(night_copy)
+    fresh = target.read_bytes()
+    set_events_hash(target, "sha256:" + "0" * 64)
+    result = runner.invoke(app, watch_args(night_copy))
+    assert result.exit_code == 0, result.output
+    assert f"wrote {target} " in result.output and "warning" not in result.output
+    assert target.read_bytes() == fresh and len(served) == 1
+
+
+def test_watch_serves_a_replay_of_this_log_as_it_is(
+    night_copy: Path, served: list[serve.ReplayServer]
+) -> None:
+    target = exported(night_copy)
+    before = frozen(target)
+    result = runner.invoke(app, watch_args(night_copy))
+    assert result.exit_code == 0, result.output
+    [server] = served
+    assert_served(result.output, server, night_copy)
+    assert result.output.startswith("the replay is at ")  # nothing written and no warning
+    assert (target.read_bytes(), target.stat().st_mtime_ns) == before
+
+
+def test_watch_keeps_a_replay_it_cannot_compare_and_warns_when_the_calls_are_there(
+    night_copy: Path, served: list[serve.ReplayServer]
+) -> None:
+    target = exported(night_copy)
+    set_events_hash(target, None)
+    before = frozen(target)
+    warned = runner.invoke(app, watch_args(night_copy))
+    assert warned.exit_code == 0, warned.output
+    assert warned.output.startswith(
+        f"warning: {target} could not be matched to the current events.jsonl. Refresh it with "
+        f"`auction-night export {night_copy}`.\nthe replay is at "
+    ), warned.output
+    (night_copy / "calls.jsonl").unlink()  # as the published nights of a season are
+    quiet = runner.invoke(app, watch_args(night_copy))
+    assert quiet.exit_code == 0, quiet.output
+    assert quiet.output.startswith("the replay is at ")
+    assert (target.read_bytes(), target.stat().st_mtime_ns) == before
+    assert len(served) == 2
+
+
+def test_watch_serves_a_replay_whose_log_is_not_there(
+    night_copy: Path, served: list[serve.ReplayServer]
+) -> None:
+    target = exported(night_copy)
+    (night_copy / "events.jsonl").unlink()
+    (night_copy / "calls.jsonl").unlink()
+    before = frozen(target)
+    result = runner.invoke(app, watch_args(night_copy))
+    assert result.exit_code == 0, result.output
+    assert result.output.startswith("the replay is at ") and len(served) == 1
+    assert (target.read_bytes(), target.stat().st_mtime_ns) == before
+
+
+def test_watch_opens_a_published_night_of_the_season(
+    tmp_path: Path, served: list[serve.ReplayServer]
+) -> None:
+    night = tmp_path / "s1-d01-r0"
+    shutil.copytree(CONFIGS.parent / "seasons" / "s1" / "s1-d01-r0", night)
+    target = night / "replay.json"
+    assert "events_hash" not in json.loads(target.read_text(encoding="utf-8"))["manifest"]
+    before = frozen(target)
+    result = runner.invoke(app, watch_args(night))
+    assert result.exit_code == 0, result.output
+    [server] = served
+    assert_served(result.output, server, night)
+    assert result.output.startswith("the replay is at ")  # nothing to export or to warn of
+    assert (target.read_bytes(), target.stat().st_mtime_ns) == before
+
+
+def test_watch_needs_the_directory_of_a_night(
+    tmp_path: Path, served: list[serve.ReplayServer]
+) -> None:
+    (tmp_path / "a-file").write_text("x", encoding="utf-8")
+    for path in (tmp_path / "nowhere", tmp_path / "a-file"):
+        result = runner.invoke(app, watch_args(path))
+        assert result.exit_code == 2, result.output
+        assert result.output == f"auction-night watch: not a directory: {path}\n"
+    (tmp_path / "other").mkdir()
+    (tmp_path / "other" / "config.yaml").write_text("x: 1\n", encoding="utf-8")
+    result = runner.invoke(app, watch_args(tmp_path / "other"))
+    assert result.exit_code == 2, result.output
+    assert result.output == (
+        f"auction-night watch: not the directory of a night: {tmp_path / 'other'} has neither "
+        "events.jsonl nor replay.json\n"
+    )
+    assert runner.invoke(app, ["watch"]).exit_code == 2  # the directory is required
+    assert served == []
+
+
+def test_watch_says_where_to_put_a_configuration_that_is_missing(
+    night_copy: Path, served: list[serve.ReplayServer]
+) -> None:
+    (night_copy / "config.yaml").unlink()
+    result = runner.invoke(app, watch_args(night_copy))
+    assert result.exit_code == 2, result.output
+    assert result.output == (
+        "auction-night watch: no configuration: put the configuration of the night in "
+        f"{night_copy} as config.yaml\n"
+    )
+    assert not (night_copy / "replay.json").exists() and served == []
+
+
+def test_watch_of_an_installed_copy_says_what_to_do_before_it_exports(
+    night_copy: Path, served: list[serve.ReplayServer], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(serve, "page_folder", lambda: None)
+    result = runner.invoke(app, watch_args(night_copy))
+    assert result.exit_code == 2, result.output
+    assert result.output.startswith("auction-night watch: ")
+    for text in ("in a clone of the repository", HOSTED, "replay.json", "file button"):
+        assert text in result.output
+    assert f"`auction-night export {night_copy}`" in result.output
+    assert not (night_copy / "replay.json").exists() and served == []
+
+
+def test_watch_refuses_what_the_content_gate_refuses_in_the_words_of_export(
+    night_copy: Path, served: list[serve.ReplayServer]
+) -> None:
+    edit_config(night_copy, lambda raw: raw["show"]["content_scan"].update(wordlist="blocked.txt"))
+    (night_copy / "blocked.txt").write_text("好运\n", encoding="utf-8")
+    by_export = runner.invoke(app, export_args(night_copy))
+    by_watch = runner.invoke(app, watch_args(night_copy))
+    assert by_watch.exit_code == by_export.exit_code == 1
+    assert by_watch.output.startswith("auction-night watch: content scan: ")
+    assert "[wordlist: 好运]" in by_watch.output
+    assert by_watch.output == by_export.output.replace(
+        "auction-night export: ", "auction-night watch: ", 1
+    )
+    assert not (night_copy / "replay.json").exists() and served == []
+
+
+def test_watch_says_to_run_show_when_a_recording_is_missing(
+    night_copy: Path, served: list[serve.ReplayServer]
+) -> None:
+    put_models_in_the_show(night_copy, host_offline=MODEL_ROLE)
+    by_export = runner.invoke(app, export_args(night_copy))
+    by_watch = runner.invoke(app, watch_args(night_copy))
+    assert by_watch.exit_code == by_export.exit_code == 2
+    assert by_watch.output.startswith("auction-night watch: the offline host is a model")
+    assert f"Run `auction-night show {night_copy}`" in by_watch.output
+    assert "auction-night show" not in by_export.output  # `export` says what it always said
+    assert not (night_copy / "replay.json").exists() and served == []
+
+
+def test_watch_takes_the_port_it_is_given(
+    night_copy: Path, served: list[serve.ReplayServer]
+) -> None:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    result = runner.invoke(app, watch_args(night_copy, "--port", str(port)))
+    assert result.exit_code == 0, result.output
+    assert f"the replay is at http://127.0.0.1:{port}/\n" in result.output
+
+
+def test_watch_says_which_port_is_taken(night_copy: Path, served: list[serve.ReplayServer]) -> None:
+    with socket.socket() as holder:
+        holder.bind(("127.0.0.1", 0))
+        holder.listen()
+        port = holder.getsockname()[1]
+        result = runner.invoke(app, watch_args(night_copy, "--port", str(port)))
+    assert result.exit_code == 2, result.output
+    assert f"auction-night watch: cannot serve on port {port}: " in result.output
+    assert "the replay is at" not in result.output and served == []
+
+
+@pytest.mark.parametrize("port", ["0", "65536", "x"])
+def test_watch_checks_the_port(night_copy: Path, port: str) -> None:
+    result = runner.invoke(app, watch_args(night_copy, "--port", port))
+    assert result.exit_code == 2 and "Invalid value" in plain(result.output)
+    assert not (night_copy / "replay.json").exists()
+
+
+def test_watch_help_says_what_it_does() -> None:
+    result = runner.invoke(app, ["watch", "--help"])
+    assert result.exit_code == 0
+    text = plain(result.output)
+    for word in ("RUN_DIR", "--port", "8000", "replay.json", "Ctrl-C", "127.0.0.1"):
+        assert word in text
+    for status in ("Exit status 0", "Exit status 2"):
+        assert status in text
+
+
+@pytest.mark.parametrize("command", ["run", "play"])
+def test_run_and_play_help_name_the_watch_option(command: str) -> None:
+    result = runner.invoke(app, [command, "--help"])
+    assert result.exit_code == 0 and "--watch" in plain(result.output)
+
+
+def test_run_says_how_to_see_the_replay_of_a_directory_with_a_space(tmp_path: Path) -> None:
+    out = tmp_path / "a night"
+    result = runner.invoke(app, run_args(out))
+    assert result.exit_code == 0, result.output
+    assert result.output.splitlines()[-1] == f"to see the replay: auction-night watch '{out}'"
+
+
+def test_run_with_watch_exports_the_night_once_and_serves_it(
+    tmp_path: Path, served: list[serve.ReplayServer]
+) -> None:
+    out = tmp_path / "night"
+    result = runner.invoke(app, run_args(out, "--watch"))
+    assert result.exit_code == 0, result.output
+    [server] = served
+    assert_served(result.output, server, out)
+    lines = result.output.splitlines()
+    assert lines[0] == "night mock-0001: completed"
+    assert lines[-5] == f"saved the configuration as {out / 'config.yaml'}"
+    assert lines[-4] == f"wrote {out / 'events.jsonl'} and {out / 'calls.jsonl'}"
+    assert lines[-3].startswith(f"wrote {out / 'replay.json'} (")
+    assert result.output.count("replay.json (") == 1
+    assert "to see the replay" not in result.output and "warning" not in result.output
+
+    changed = tmp_path / "changed.yaml"
+    changed.write_text(
+        MOCK_CONFIG.read_text(encoding="utf-8").replace("mock-0001", "mock-0002", 1),
+        encoding="utf-8",
+    )
+    again = runner.invoke(app, run_args(out, "--overwrite", "--watch", config=changed))
+    assert again.exit_code == 0, again.output
+    assert f"wrote {out / 'replay.json'} (" in again.output and "warning" not in again.output
+    replay = Replay.model_validate_json((out / "replay.json").read_bytes())
+    assert replay.night.id == "mock-0002" and len(served) == 2
+
+
+def test_run_with_watch_never_serves_the_replay_of_the_night_before(
+    night_copy: Path, tmp_path: Path, served: list[serve.ReplayServer]
+) -> None:
+    set_events_hash(exported(night_copy), None)  # `watch` would keep it: nothing to compare
+    changed = tmp_path / "changed.yaml"
+    changed.write_text(
+        MOCK_CONFIG.read_text(encoding="utf-8").replace("mock-0001", "mock-0002", 1),
+        encoding="utf-8",
+    )
+    result = runner.invoke(app, run_args(night_copy, "--overwrite", "--watch", config=changed))
+    assert result.exit_code == 0, result.output
+    assert "warning" not in result.output and len(served) == 1
+    replay = Replay.model_validate_json((night_copy / "replay.json").read_bytes())
+    assert replay.night.id == "mock-0002"
+
+
+def test_play_with_watch_serves_the_night_of_the_person(
+    sealed_config: Path, tmp_path: Path, served: list[serve.ReplayServer]
+) -> None:
+    out = tmp_path / "night"
+    result = runner.invoke(app, play_args(out, sealed_config, "--watch"), input=TWELVE_LOTS)
+    assert result.exit_code == 0, result.output
+    [server] = served
+    assert_served(result.output, server, out)
+    assert f"wrote {out / 'replay.json'} (" in result.output
+    assert "to see the replay" not in result.output
+    assert not Replay.model_validate_json((out / "replay.json").read_bytes()).night.ranked
+
+
+@pytest.mark.parametrize("command", ["run", "play"])
+def test_the_watch_option_of_an_installed_copy_stops_before_the_night(
+    sealed_config: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    served: list[serve.ReplayServer],
+    command: str,
+) -> None:
+    monkeypatch.setattr(serve, "page_folder", lambda: None)
+    out = tmp_path / "night"
+    if command == "run":
+        args = run_args(out, "--watch")
+    else:
+        args = play_args(out, sealed_config, "--watch")
+    result = runner.invoke(app, args, input=TWELVE_LOTS)
+    assert result.exit_code == 2, result.output
+    assert result.output.startswith(f"auction-night {command}: ") and HOSTED in result.output
+    assert not out.exists() and served == []
+
+
+def test_run_with_watch_keeps_the_night_when_the_export_is_refused(
+    tmp_path: Path, served: list[serve.ReplayServer]
+) -> None:
+    raw = yaml.safe_load(MOCK_CONFIG.read_text(encoding="utf-8"))
+    # found beside the night, one folder up from the config.yaml that the run saves there
+    raw["show"]["content_scan"]["wordlist"] = "blocked.txt"
+    (tmp_path / "blocked.txt").write_text("好运\n", encoding="utf-8")
+    config = tmp_path / "gated.yaml"
+    config.write_text(yaml.safe_dump(raw, allow_unicode=True), encoding="utf-8")
+    out = tmp_path / "night"
+    result = runner.invoke(app, run_args(out, "--watch", config=config))
+    assert result.exit_code == 1, result.output
+    assert "auction-night run: content scan: " in result.output
+    assert f"wrote {out / 'events.jsonl'} and {out / 'calls.jsonl'}" in result.output
+    assert (out / "events.jsonl").is_file() and not (out / "replay.json").exists()
+    assert "the replay is at" not in result.output and served == []
 
 
 # ------------------------------------------------------------------------------------- show

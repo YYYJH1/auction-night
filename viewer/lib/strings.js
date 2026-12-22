@@ -57,6 +57,43 @@ export const STR = Object.freeze({
     speeds: '播放速度',
     speed: (s) => `${s}×`,
     seek: '本件进度',
+    halt: '落槌时暂停',
+    go: '继续',
+  }),
+
+  // The panel under the lot card that says what is going on now.
+  now: Object.freeze({
+    label: '当前进展',
+    count: (k, n) => `第 ${k} / ${n} 句`,
+    next: '下一句',
+    toBids: '看出价',
+    soon: '开拍前，每个座位说一句话。',
+    bidding: '正在出价。',
+    go: '继续',
+    goBox: '继续，开箱看真值',
+    note: '每次落槌都会停一下。不想停，可以关掉控制栏里的「落槌时暂停」。',
+  }),
+
+  // The question the audience is asked about one lot of a night, and how it came out.
+  guess: Object.freeze({
+    title: '信封还没打开，先猜一猜',
+    rule: '最高出价者得，付次高的出价。两题可以只答一题。',
+    who: '谁会拍下这件盲盒？',
+    price: '成交价是多少？',
+    below: (n) => `不到 ${n}`,
+    between: (a, b) => `${a}–${b}`,
+    above: (n) => `${n} 以上`,
+    submit: '就这么猜，打开信封',
+    skip: '不猜，直接看',
+    toGuess: '先猜一猜',
+    mine: (parts) => `你猜的是：${parts.join('，')}`,
+    mineSeat: (seat, name) => `${seat} 号${name}`,
+    minePrice: (band) => `成交价 ${band}`,
+    hit: '猜中',
+    miss: '没猜中',
+    seatResult: (seat, name) => `你猜 ${seat} 号${name}拍下`,
+    priceResult: (band) => `你猜成交价 ${band}`,
+    lensNote: '底牌镜头先关着，猜完自动打开。现在打开它，这一件就不猜了。',
   }),
 
   lotList: Object.freeze({

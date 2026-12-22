@@ -13,11 +13,15 @@ All notable changes to this project are listed here. The format follows [Keep a 
 - **Case study.** `docs/case-memory.md` plays 30 decks with the memory off and on, with `tools/exp_memory.py` and `tools/exp_memory_plot.py` for the summary and the figure.
 - **Historical estimates.** `estimate --history` uses recorded seat usage by model, endpoint kind, phase and memory setting.
 - **Season browsing.** The homepage reads a season index and displays deck filters and rank intervals where available.
+- **Guess before you see.** At the last blind box sold each night, the replay stops before the envelopes open and asks the viewer who will win it and in which range the price will fall. A card on the home page leads straight to lot 10 of the demo night.
+- **One command to see a replay.** `auction-night watch` exports the night when it has to, serves the replay page on this machine and prints the address. `run` and `play` do the same at the end of the night with `--watch`.
 
 ### Changed
 
 - The content gate clears, after the classifier has answered, a finding on a mission kind or tag in a judge's extraction and a real-person finding that names only seat code names, and lists them in `manifest.auto_cleared_findings`.
 - New replays carry `manifest.events_hash`. Overwriting a run with a different log prompts a fresh export, and season verification checks the digest when present.
+- While a lot plays, a panel under the lot card says what is going on, and the lines of the seats and of the host stay for one second per nine characters. The replay stops when the hammer falls, and a switch in the control bar turns this stop off. The three-minute version keeps its pace.
+- [Try it](README.md#try-it) in the README has three entry points: watch a replay, play a mock night without a key, and sit down with a local model.
 
 ### Fixed
 
@@ -27,6 +31,7 @@ All notable changes to this project are listed here. The format follows [Keep a 
 - Opening a local replay clears the previous hosted replay from the address.
 - Memory case summaries use the same valid deck pairs for the two means and the mean difference.
 - Historical estimates use recordings with matching output limits, thinking settings and prompt digests.
+- The steps for Ollama in `docs/models.md` and `configs/night_local.yaml` use `qwen3:4b-instruct` and a context of 8,192 tokens. The tag `qwen3:4b`, which they named before, is the thinking variant.
 
 ## [0.1.1] - 2026-11-02
 

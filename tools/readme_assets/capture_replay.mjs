@@ -9,9 +9,11 @@
 //      viewer/ and, under /replay.json, the replay file. Nothing else is served.
 //   2. Starts the headless Chromium (CHROME_BIN) and drives the replay page through the Chrome
 //      DevTools Protocol, with Node's own WebSocket. The page is paused and moved by its own
-//      progress bar, so the pictures do not depend on how fast the machine is.
+//      progress bar, so the pictures do not depend on how fast the machine is. Only the stop at
+//      the hammer is played: the page always stops at the same moment.
 //   3. For a GIF, takes one screenshot per frame along a storyboard, then lets ffmpeg make the
-//      GIF with a palette made from the frames (palettegen and paletteuse).
+//      GIF with a palette made from the frames (palettegen and paletteuse). The camera stays on
+//      the lot card and on what is under it: the panel that says what is going on, and the bids.
 //
 // Required
 //   --replay <file>      a replay.json (schema auction-night/replay@1)
@@ -26,7 +28,7 @@
 //   --scene <name>       for a still of a lot: card, chat, bids, seats or host (default: bids), the
 //                        part of the lot that the picture starts at (seats: the hole cards of the seats)
 //   --at <t>             for a still of a lot: seconds into the lot, or end (default: end)
-//   --lines <n>          GIF: how many chat lines to show (default: 4)
+//   --lines <n>          GIF: how many lines of the talk to show (default: 3)
 //   --fps <n>            GIF: frames per second (default: 10)
 //   --width <px>         width of the picture (default: 960)
 //   --height <px>        height of the picture (default: 600)
@@ -46,6 +48,7 @@ import { parseArgs } from 'node:util';
 import { Browser, chromeBin, makeWorkDir } from './lib/chrome.mjs';
 import { serve } from './lib/serve.mjs';
 import { animationFor } from '../../viewer/anim/index.js';
+import { readingOf } from '../../viewer/lib/lines.js';
 import { parseReplay } from '../../viewer/lib/load.js';
 import { buildScript } from '../../viewer/lib/script.js';
 
@@ -70,7 +73,7 @@ const { values: opt } = parseArgs({
     lens: { type: 'string', default: 'on' },
     scene: { type: 'string', default: 'bids' },
     at: { type: 'string', default: 'end' },
-    lines: { type: 'string', default: '4' },
+    lines: { type: 'string', default: '3' },
     fps: { type: 'string', default: '10' },
     width: { type: 'string', default: '960' },
     height: { type: 'string', default: '600' },
@@ -145,38 +148,39 @@ if (opt.view === 'lot' && !model.lotNos.includes(lotNo)) {
 
 // ------------------------------------------------------------------- the script of a lot
 
-/** The beats of a lot, as the page lays them out (viewer/lib/script.js). */
+/** The beats of a lot, as the page lays them out for a reader (viewer/ui/stage.js). */
 function scriptOf(number) {
   const lot = model.lot(number);
   const animation = animationFor(lot.format);
-  const script = buildScript(lot, animation.duration(lot), animation.hammerAt(lot));
-  return { lot, script, bidEnd: script.bidStart + script.bidSeconds };
+  return buildScript(lot, animation.duration(lot), animation.hammerAt(lot), {
+    reading: readingOf(model, lot, opt.lens === 'on'),
+    afterHammer: animation.afterHammer(lot),
+  });
 }
 
 /**
- * The storyboard of a GIF: shots, each with the scene the camera looks at, the stretch of the
- * lot it plays (seconds on the clock of the lot) and how long it lasts in the GIF. A chat line is
- * shown for a short time that grows a little with its length; the envelopes, the clock or the
- * price bar run faster than in the page; the hammer and the host are held long enough to read.
+ * The storyboard of a GIF: shots, each with the stretch of the lot it plays (seconds on the clock
+ * of the lot) and how long it lasts in the GIF. It starts with the first line of the talk, so that
+ * a reader who has animations turned off sees that. A line is shown much shorter than in the page,
+ * first what was said and then what was thought; the envelopes, the clock or the price bar run
+ * faster than in the page; the stop at the hammer (`stop`), the box that opens and the host are
+ * held for a moment.
  */
 function storyboard(number, lines) {
-  const { script, bidEnd } = scriptOf(number);
+  const script = scriptOf(number);
+  const bidEnd = script.bidStart + script.bidSeconds;
   const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
-  const talks = script.beats.filter((beat) => beat.kind === 'talk');
   const shots = [];
-  const card = script.beats.find((beat) => beat.kind === 'card');
-  shots.push({ scene: 'card', from: 0, to: card.end, secs: 1.2 });
-  for (const beat of talks.slice(0, lines)) {
-    shots.push({ scene: 'chat', from: beat.start, to: beat.end, secs: clamp((beat.end - beat.start) * 0.55, 0.9, 1.5) });
+  for (const beat of script.beats.filter((b) => b.kind === 'talk').slice(0, lines)) {
+    const said = beat.thoughtAt ?? beat.end;
+    shots.push({ from: beat.start, to: said, secs: clamp((said - beat.start) * 0.25, 1, 1.3) });
+    if (said < beat.end) shots.push({ from: said, to: beat.end, secs: clamp((beat.end - said) * 0.12, 1.2, 1.6) });
   }
-  const hammer = script.hammerAt ?? bidEnd;
-  shots.push({ scene: 'bids', from: script.bidStart, to: hammer, secs: clamp((hammer - script.bidStart) / 2.6, 2.4, 5) });
-  if (bidEnd > hammer) shots.push({ scene: 'bids', from: hammer, to: bidEnd, secs: clamp((bidEnd - hammer) * 0.7, 1.2, 2.2) });
-  shots.push({ scene: 'bids', from: bidEnd, to: bidEnd, secs: 0.6 });
-  if (script.hasHost) {
-    const host = script.beats.find((beat) => beat.kind === 'host');
-    shots.push({ scene: 'host', from: host.start, to: host.end, secs: 1.6 });
-  }
+  const hammer = script.stopAt ?? bidEnd;
+  shots.push({ from: script.bidStart, to: hammer, secs: clamp((hammer - script.bidStart) / 3, 2.4, 4) });
+  if (script.stopAt !== null) shots.push({ from: script.stopAt, to: script.stopAt, secs: 1.4, stop: true });
+  if (bidEnd > script.resumeAt) shots.push({ from: script.resumeAt, to: bidEnd, secs: clamp((bidEnd - script.resumeAt) * 0.5, 1.4, 1.8) });
+  if (script.hasHost) shots.push({ from: script.hostStart, to: script.hostStart + 1, secs: 1.8 });
   return { shots, script };
 }
 
@@ -260,11 +264,20 @@ try {
   const refused = await page.evaluate("document.querySelector('#panel [role=alert]')?.textContent ?? null");
   if (refused !== null) throw new Error(`the replay page did not accept the replay: ${refused}`);
 
-  // Pause the page. From here on the page only moves when this script moves it.
+  // Open the lens first, whatever is wanted. On the lot that asks the viewer to guess this also
+  // closes the question, which the progress bar cannot pass.
   await page.evaluate(`(() => {
-    const play = document.getElementById('btn-play');
-    if (play.getAttribute('aria-pressed') === 'true') play.click();
+    const lens = document.getElementById('lens');
+    if (lens.getAttribute('aria-checked') !== 'true') lens.click();
+    if (${opt.lens === 'off'}) lens.click();
   })()`);
+  /** Pause the page. From then on it only moves when this script moves it. */
+  const pause = () =>
+    page.evaluate(`(() => {
+      const play = document.getElementById('btn-play');
+      if (play.getAttribute('aria-pressed') === 'true') play.click();
+    })()`);
+  await pause();
   // The page reads "reduced motion" once, when it starts, and the picture of every moment should
   // not depend on a transition that is half done. Asking for reduced motion now freezes the style
   // sheet's animations and leaves the page's own animation alone.
@@ -273,9 +286,6 @@ try {
     { name: 'prefers-reduced-motion', value: 'reduce' },
   ];
   await page.setMedia(media);
-  if (opt.lens === 'off') {
-    await page.evaluate(`(() => { const lens = document.getElementById('lens'); if (lens.getAttribute('aria-checked') === 'true') lens.click(); })()`);
-  }
 
   /** Move the page to second t of the lot on show, by its own progress bar. */
   const seek = (t, length) =>
@@ -285,6 +295,19 @@ try {
       scrub.value = String(Math.min(1, Math.max(0, ${t} / ${length})) * 1000);
       scrub.dispatchEvent(new Event('input'));
     })()`);
+
+  /** Play the last moments before the hammer: the page stops there and shows its button. */
+  const stopAtHammer = async (script) => {
+    await seek(script.stopAt - 0.1, script.duration);
+    await page.evaluate("document.getElementById('btn-play').click()");
+    await page.waitFor("document.querySelector('.now')?.dataset.hold === 'hammer'", { what: 'the stop at the hammer' });
+  };
+
+  /** Go on from there under the control of this script again. Moving the bar ends the stop. */
+  const leaveHammer = async (script) => {
+    await seek(script.stopAt, script.duration);
+    await pause();
+  };
 
   /** Whether the lot fits above the fold (see FITS): measured with the lot played to its end. */
   const fitsAbove = async (length) => {
@@ -299,22 +322,15 @@ try {
   };
 
   if (opt.view !== 'lot') {
-    // The highlights and the review stay behind a gate until the night has been watched to its
-    // end, so go to the end of the last lot first, and then to the page.
-    const last = model.lotNos.at(-1);
-    const go = (hash) => page.evaluate(`(() => { location.hash = ${JSON.stringify(hash)}; })()`);
-    await go(`#/n/${encodeURIComponent(nightId)}/lot/${last}`);
-    await page.waitFor(`document.querySelector('.lot-item.is-current .lot-link')?.dataset.lot === '${last}'`, {
-      what: 'the last lot',
-    });
-    await seek(1, 1);
-    await go(`#/n/${encodeURIComponent(nightId)}/${opt.view}`);
+    await page.evaluate(`(() => { location.hash = ${JSON.stringify(`#/n/${encodeURIComponent(nightId)}/${opt.view}`)}; })()`);
     await page.waitFor("document.getElementById('page').hidden === false", { what: `the ${opt.view} page` });
+    // The highlights and the review stay behind a gate until the night has been watched to its end.
+    await page.evaluate("document.querySelector('#page .gate-open')?.click()");
     await new Promise((resolve) => setTimeout(resolve, 150));
     const camera = await page.evaluate(PAGE_CAMERA);
     await writePicture(await shoot(camera, Math.min(HEIGHT, Math.ceil(camera.full))));
   } else if (!isGif) {
-    const { script } = scriptOf(lotNo);
+    const script = scriptOf(lotNo);
     const at = AT === null ? script.duration : AT;
     const compact = await fitsAbove(script.duration);
     await seek(at, script.duration);
@@ -343,25 +359,33 @@ try {
     const dir = path.join(work, 'frames');
     await mkdir(dir, { recursive: true });
     const length = board.script.duration;
-    const compact = await fitsAbove(length);
-    console.log(`lot ${lotNo}: ${board.shots.length} shots, ${seconds.toFixed(1)} s, ${frames} frames, ${lines} chat lines, lot ${compact ? 'fits' : 'does not fit'} above the fold`);
+    const camera = await page.evaluate(`${CAMERA}('card', ${HEIGHT}, false)`);
+    console.log(`lot ${lotNo}: ${board.shots.length} shots, ${seconds.toFixed(1)} s, ${frames} frames, ${lines} lines of the talk`);
     const starts = [];
     let clock = 0;
     for (const shot of board.shots) {
       starts.push(clock);
       clock += shot.secs;
     }
-    let clipWidth = 960;
+    let stopped = null; // the picture of the stop at the hammer
     for (let i = 0; i < frames; i += 1) {
       const g = (i + 0.5) / FPS; // the time of this frame in the GIF
       let k = starts.findLastIndex((s) => s <= g);
       if (k < 0) k = 0;
       const shot = board.shots[k];
-      const share = Math.min(1, Math.max(0, (g - starts[k]) / shot.secs));
-      await seek(shot.from + (shot.to - shot.from) * share, length);
-      const camera = await page.evaluate(`${CAMERA}(${JSON.stringify(shot.scene)}, ${HEIGHT}, ${compact})`);
-      clipWidth = camera.width;
-      const png = await shoot(camera);
+      let png;
+      if (shot.stop) {
+        if (stopped === null) {
+          await stopAtHammer(board.script);
+          stopped = await shoot(camera);
+          await leaveHammer(board.script);
+        }
+        png = stopped;
+      } else {
+        const share = Math.min(1, Math.max(0, (g - starts[k]) / shot.secs));
+        await seek(shot.from + (shot.to - shot.from) * share, length);
+        png = await shoot(camera);
+      }
       await writeFile(path.join(dir, `${String(i + 1).padStart(4, '0')}.png`), png);
     }
     await mkdir(path.dirname(path.resolve(opt.out)), { recursive: true });
@@ -382,7 +406,7 @@ try {
       console.log(`${opt.out}  ${colors} colours  ${(size / 1024).toFixed(0)} KiB`);
       if (size <= MAX_BYTES) break;
     }
-    if (size <= MAX_BYTES) console.log(`${opt.out}: ${WIDTH}x${Math.round((HEIGHT * WIDTH) / clipWidth)}, ${seconds.toFixed(1)} s at ${FPS} frames per second`);
+    if (size <= MAX_BYTES) console.log(`${opt.out}: ${WIDTH}x${Math.round((HEIGHT * WIDTH) / camera.width)}, ${seconds.toFixed(1)} s at ${FPS} frames per second`);
     if (size > MAX_BYTES) {
       console.error(`capture_replay: the GIF is larger than ${(MAX_BYTES / 1048576).toFixed(1)} MB even with 32 colours; show fewer lines or lower --fps`);
       exitCode = 1;

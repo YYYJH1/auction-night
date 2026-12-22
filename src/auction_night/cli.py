@@ -9,30 +9,37 @@
   releases the findings that a person has read. ``show`` calls the models of the show layer (host,
   judges, content classifier) on a finished night and records them, which ``export`` needs when
   one of these roles is a model.
+* ``watch`` serves the viewer and the replay of a finished night to this computer, and exports the
+  night first, as ``export`` does, when the replay is missing or out of date. ``run --watch`` and
+  ``play --watch`` do the same when the night is over.
 * ``seeds`` is a group for the seed commitments of a season: ``seeds new`` draws the secret seeds
   and the commitments to publish, ``seeds plan`` writes the configuration of every night,
   ``seeds env`` prints the line that gives a night its seed, ``seeds reveal`` opens the commitments
   after the season and ``seeds verify`` checks them against the nights.
 
 ``run`` and ``play`` save the configuration file in the directory of the night as ``config.yaml``,
-byte for byte. ``replay`` and ``export`` read it from there unless ``--config`` names another one,
-and ``season`` reads it from each night directory.
+byte for byte. ``replay``, ``export`` and ``watch`` read it from there (``replay`` and ``export``
+take ``--config`` to name another one), and ``season`` reads it from each night directory.
 
 Exit status of every command: 0 for success, 2 for a usage error or a file it cannot use. ``replay``
 and ``export`` also exit with 1 when they refuse the night: the log or a recording does not match,
-or (``export``) the content gate stops it. ``seeds reveal`` and ``seeds verify`` exit with 1 when a
-seed does not open its commitment or a check fails. ``show`` exits with 1 when a model of the show
-layer gets no answer, when the cost cap stops it or when the night does not replay, and then it
-writes no file.
+or (``export``) the content gate stops it. ``watch``, ``run --watch`` and ``play --watch`` exit as
+``export`` does when the night has to be exported and cannot be, and with 0 when Ctrl-C ends the
+server. ``seeds reveal`` and ``seeds verify`` exit with 1 when a seed does not open its commitment
+or a check fails. ``show`` exits with 1 when a model of the show layer gets no answer, when the cost
+cap stops it or when the night does not replay, and then it writes no file.
 """
 
 import os
 from decimal import Decimal
 from pathlib import Path
 from shlex import quote
-from typing import NoReturn
+from typing import TYPE_CHECKING, Literal, NoReturn
 
 import typer
+
+if TYPE_CHECKING:
+    from auction_night.show.clearance import Clearance
 
 app = typer.Typer(
     name="auction-night",
@@ -42,29 +49,69 @@ app = typer.Typer(
 )
 
 REPLAY_FILE = "replay.json"  # what `export` writes, in the run directory unless told otherwise
+ONLINE_PAGE = "https://yyyjh1.github.io/auction-night/viewer/index.html"  # the page, hosted
+
+ReplayState = Literal["missing", "broken", "stale", "current", "unknown"]
 
 
-def _warn_stale_replay(directory: Path) -> None:
-    """Point out a replay that cannot be matched to the log just written."""
+def _refuse(command: str, status: int, message: str) -> NoReturn:
+    """Print an error of ``command`` on stderr and exit with ``status``."""
+    typer.echo(f"auction-night {command}: {message}", err=True)
+    raise typer.Exit(code=status) from None
+
+
+def _replay_state(directory: Path) -> ReplayState:
+    """How the replay.json of a night directory relates to its events.jsonl.
+
+    missing: there is none. broken: it cannot be read as a replay. current: it was made from this
+    log. stale: it was made from another one. unknown: it is a replay, and there is nothing to
+    compare: it has no events_hash, as an older version wrote it, or the log is not there.
+    """
     from auction_night.contracts.events import sha256_digest
     from auction_night.contracts.replay import Replay
     from auction_night.llm.nightrun import EVENTS_FILE
 
     target = directory / REPLAY_FILE
     if not target.is_file():
-        return
+        return "missing"
     try:
-        manifest = Replay.model_validate_json(target.read_bytes()).manifest
-        if manifest.events_hash == sha256_digest((directory / EVENTS_FILE).read_bytes()):
-            return
+        made_from = Replay.model_validate_json(target.read_bytes()).manifest.events_hash
     except (OSError, ValueError):
-        pass
+        return "broken"
+    log = directory / EVENTS_FILE
+    if made_from is None or not log.is_file():
+        return "unknown"
+    try:
+        current = sha256_digest(log.read_bytes())
+    except OSError:
+        return "stale"
+    return "current" if made_from == current else "stale"
+
+
+def _warn_unmatched_replay(directory: Path) -> None:
     command = f"auction-night export {quote(str(directory))}"
     typer.echo(
-        f"warning: {target} could not be matched to the current events.jsonl. Refresh it with "
-        f"`{command}`.",
+        f"warning: {directory / REPLAY_FILE} could not be matched to the current events.jsonl. "
+        f"Refresh it with `{command}`.",
         err=True,
     )
+
+
+def _warn_stale_replay(directory: Path) -> None:
+    """Point out a replay that cannot be matched to the log just written."""
+    if _replay_state(directory) not in ("missing", "current"):
+        _warn_unmatched_replay(directory)
+
+
+def _after_the_night(command: str, out: Path, viewer: Path | None) -> None:
+    """The end of `run` and `play`: serve the replay (--watch, with ``viewer``) or say how to."""
+    if viewer is not None:
+        if _replay_state(out) != "current":  # the log is new, so any other replay is an old one
+            _export_night(command, out)
+        _serve_replay(command, out, viewer, None)
+        return
+    _warn_stale_replay(out)
+    typer.echo(f"to see the replay: auction-night watch {quote(str(out))}")
 
 
 @app.command()
@@ -78,6 +125,12 @@ def run(
     ),
     overwrite: bool = typer.Option(
         False, "--overwrite", help="Replace the files of an earlier run in --out."
+    ),
+    watch_after: bool = typer.Option(
+        False,
+        "--watch",
+        help="When the night is over, show its replay in the browser: the same as "
+        "`auction-night watch` on --out.",
     ),
 ) -> None:
     """Run a night: seat the models and bots, play the lots, write the event log.
@@ -107,6 +160,7 @@ def run(
         run_directory,
     )
 
+    viewer = _page_folder_or_exit("run", out) if watch_after else None  # before a night is played
     try:
         night_config = load_night_config(config)
         price_path = prices
@@ -132,7 +186,7 @@ def run(
         typer.echo(line)
     typer.echo(f"saved the configuration as {out / CONFIG_FILE}")
     typer.echo(f"wrote {out / EVENTS_FILE} and {out / CALLS_FILE}")
-    _warn_stale_replay(out)
+    _after_the_night("run", out, viewer)
 
 
 @app.command()
@@ -216,6 +270,12 @@ def play(
     overwrite: bool = typer.Option(
         False, "--overwrite", help="Replace the files of an earlier run in --out."
     ),
+    watch_after: bool = typer.Option(
+        False,
+        "--watch",
+        help="When the night is over, show its replay in the browser: the same as "
+        "`auction-night watch` on --out.",
+    ),
 ) -> None:
     """Take a seat at a night from the terminal.
 
@@ -247,6 +307,7 @@ def play(
     )
     from auction_night.llm.terminal import RichPresenter, open_input
 
+    viewer = _page_folder_or_exit("play", out) if watch_after else None  # before a night is played
     try:
         night_config = load_night_config(config)
         price_path = prices
@@ -281,7 +342,7 @@ def play(
             typer.echo(line)
     typer.echo(f"saved the configuration as {out / CONFIG_FILE}")
     typer.echo(f"wrote {out / EVENTS_FILE}, {out / CALLS_FILE} and {out / HUMAN_FILE}")
-    _warn_stale_replay(out)
+    _after_the_night("play", out, viewer)
 
 
 @app.command()
@@ -563,6 +624,104 @@ def _checkout() -> Path | None:
     return root if (root / ".git").exists() and (root / "pyproject.toml").is_file() else None
 
 
+def _export_night(
+    command: str,
+    run_dir: Path,
+    *,
+    config: Path | None = None,
+    out: Path | None = None,
+    host_calls: Path | None = None,
+    judge_calls: Path | None = None,
+    scan_calls: Path | None = None,
+    wordlist: Path | None = None,
+    clearances: tuple["Clearance", ...] = (),
+    reveal_seed: bool = False,
+    created_utc: str | None = None,
+    no_git: bool = False,
+) -> None:
+    """Write the replay of the night in ``run_dir`` and say so, as `export` does.
+
+    The defaults are those of `export`. ``command`` is the command that is running, which the
+    error messages name. A night that cannot be exported ends it with the exit status of `export`.
+    """
+    from pydantic import ValidationError
+
+    from auction_night.contracts.config import SeedResolutionError
+    from auction_night.llm.cassette import CassetteError
+    from auction_night.llm.nightrun import (
+        CONFIG_FILE,
+        NightRunError,
+        config_path_for,
+        load_night_config,
+    )
+    from auction_night.show.clearance import ClearanceError
+    from auction_night.show.content_scan import ContentScanError, ContentScanRejected
+    from auction_night.show.replay_export import (
+        ExportError,
+        GitInfo,
+        RecordingNotFound,
+        export_directory,
+        git_info,
+    )
+
+    if command != "export" and not (run_dir / CONFIG_FILE).is_file():  # only `export` has --config
+        _refuse(
+            command,
+            2,
+            f"no configuration: put the configuration of the night in {run_dir} as {CONFIG_FILE}",
+        )
+    try:
+        config_path = config_path_for(run_dir, config)
+        night_config = load_night_config(config_path)
+        night_config.night.resolve_seed()
+    except (NightRunError, SeedResolutionError) as exc:
+        _refuse(command, 2, str(exc))
+    checkout = _checkout()
+    try:
+        done = export_directory(
+            night_config,
+            run_dir,
+            host_calls=host_calls,
+            judge_calls=judge_calls,
+            scan_calls=scan_calls,
+            wordlist=wordlist,
+            search_dirs=(config_path.parent, config_path.parent.parent),
+            git=GitInfo() if no_git or checkout is None else git_info(checkout),
+            created_utc=created_utc,
+            reveal_seed=reveal_seed,
+            clearances=clearances,
+        )
+    except ContentScanRejected as exc:
+        _refuse(command, 1, "\n".join(exc.report.lines()))
+    except (ContentScanError, ClearanceError, RecordingNotFound) as exc:
+        message = str(exc)
+        if isinstance(exc, RecordingNotFound) and command != "export":
+            directory = quote(str(run_dir))
+            message += f". Run `auction-night show {directory}`, then `auction-night watch "
+            message += f"{directory}`"
+        _refuse(command, 2, message)
+    except CassetteError as exc:
+        _refuse(command, 1, f"a recording does not fit this night: {exc}")
+    except (ExportError, NightRunError) as exc:
+        _refuse(command, 1, str(exc))
+    except ValidationError as exc:
+        _refuse(command, 1, "the replay is not valid:\n" + "\n".join(str(exc).splitlines()[:12]))
+    target = out if out is not None else run_dir / REPLAY_FILE
+    scratch = target.with_name(target.name + ".part")
+    try:
+        scratch.write_text(done.text, encoding="utf-8", newline="\n")
+        os.replace(scratch, target)
+    except OSError as exc:
+        scratch.unlink(missing_ok=True)
+        _refuse(command, 2, f"cannot write {target}: {exc}")
+    size = len(done.text.encode("utf-8"))
+    typer.echo(
+        f"wrote {target} ({size} bytes, {len(done.replay.timeline)} lots); {done.report.summary()}"
+    )
+    for record in done.replay.manifest.auto_cleared_findings:
+        typer.echo(f"  cleared by rule: {record.path} ({record.category}) {record.reason}")
+
+
 @app.command()
 def export(
     run_dir: Path = typer.Argument(
@@ -674,82 +833,125 @@ def export(
     """
     from pydantic import TypeAdapter, ValidationError
 
-    from auction_night.contracts.config import SeedResolutionError
     from auction_night.contracts.events import Name
-    from auction_night.llm.cassette import CassetteError
-    from auction_night.llm.nightrun import NightRunError, config_path_for, load_night_config
     from auction_night.show.clearance import Clearance, ClearanceError, load_clearances
-    from auction_night.show.content_scan import ContentScanError, ContentScanRejected
-    from auction_night.show.replay_export import (
-        ExportError,
-        GitInfo,
-        RecordingNotFound,
-        export_directory,
-        git_info,
-    )
-
-    def refuse(status: int, message: str) -> NoReturn:
-        typer.echo(f"auction-night export: {message}", err=True)
-        raise typer.Exit(code=status) from None
 
     if not run_dir.is_dir():
-        refuse(2, f"not a directory: {run_dir}")
+        _refuse("export", 2, f"not a directory: {run_dir}")
     if created_utc is not None:
         try:
             TypeAdapter(Name).validate_python(created_utc)
         except ValidationError:
-            refuse(2, "--created-utc is one line of 1 to 64 characters")
+            _refuse("export", 2, "--created-utc is one line of 1 to 64 characters")
     clearances: tuple[Clearance, ...] = ()
     if clear is not None:
         try:
             clearances = load_clearances(clear)
         except ClearanceError as exc:
-            refuse(2, str(exc))
-    try:
-        config_path = config_path_for(run_dir, config)
-        night_config = load_night_config(config_path)
-        night_config.night.resolve_seed()
-    except (NightRunError, SeedResolutionError) as exc:
-        refuse(2, str(exc))
-    checkout = _checkout()
-    try:
-        done = export_directory(
-            night_config,
-            run_dir,
-            host_calls=host_calls,
-            judge_calls=judge_calls,
-            scan_calls=scan_calls,
-            wordlist=wordlist,
-            search_dirs=(config_path.parent, config_path.parent.parent),
-            git=GitInfo() if no_git or checkout is None else git_info(checkout),
-            created_utc=created_utc,
-            reveal_seed=reveal_seed,
-            clearances=clearances,
-        )
-    except ContentScanRejected as exc:
-        refuse(1, "\n".join(exc.report.lines()))
-    except (ContentScanError, ClearanceError, RecordingNotFound) as exc:
-        refuse(2, str(exc))
-    except CassetteError as exc:
-        refuse(1, f"a recording does not fit this night: {exc}")
-    except (ExportError, NightRunError) as exc:
-        refuse(1, str(exc))
-    except ValidationError as exc:
-        refuse(1, "the replay is not valid:\n" + "\n".join(str(exc).splitlines()[:12]))
-    target = out if out is not None else run_dir / REPLAY_FILE
-    scratch = target.with_name(target.name + ".part")
-    try:
-        scratch.write_text(done.text, encoding="utf-8", newline="\n")
-        os.replace(scratch, target)
-    except OSError as exc:
-        scratch.unlink(missing_ok=True)
-        refuse(2, f"cannot write {target}: {exc}")
-    size = len(done.text.encode("utf-8"))
-    typer.echo(
-        f"wrote {target} ({size} bytes, {len(done.replay.timeline)} lots); {done.report.summary()}"
+            _refuse("export", 2, str(exc))
+    _export_night(
+        "export",
+        run_dir,
+        config=config,
+        out=out,
+        host_calls=host_calls,
+        judge_calls=judge_calls,
+        scan_calls=scan_calls,
+        wordlist=wordlist,
+        clearances=clearances,
+        reveal_seed=reveal_seed,
+        created_utc=created_utc,
+        no_git=no_git,
     )
-    for record in done.replay.manifest.auto_cleared_findings:
-        typer.echo(f"  cleared by rule: {record.path} ({record.category}) {record.reason}")
+
+
+def _page_folder_or_exit(command: str, run_dir: Path) -> Path:
+    """The folder of the replay page. An installed copy has none, and the command ends there."""
+    from auction_night.serve import page_folder
+
+    folder = page_folder()
+    if folder is None:
+        _refuse(
+            command,
+            2,
+            "this installed copy of auction-night has no replay page: the viewer folder comes "
+            "with the repository. Run the command in a clone of the repository, or open "
+            f"{ONLINE_PAGE} and choose the replay.json of the night with the file button on the "
+            f"page. `auction-night export {quote(str(run_dir))}` writes one if there is none.",
+        )
+    return folder
+
+
+def _serve_replay(command: str, run_dir: Path, viewer: Path, port: int | None) -> None:
+    """Serve the replay page with the replay of ``run_dir`` until Ctrl-C."""
+    from auction_night.serve import open_server
+
+    try:
+        server = open_server(viewer, run_dir / REPLAY_FILE, port)
+    except OSError as exc:
+        what = "cannot serve the replay" if port is None else f"cannot serve on port {port}"
+        _refuse(command, 2, f"{what}: {exc.strerror or exc}")
+    try:  # from the address on, Ctrl-C ends the command without a traceback
+        typer.echo(f"the replay is at {server.address}")
+        typer.echo("press Ctrl-C to stop")
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+
+
+@app.command()
+def watch(
+    run_dir: Path = typer.Argument(
+        ...,
+        metavar="RUN_DIR",
+        help="The directory of the night, with its events.jsonl or its replay.json.",
+    ),
+    port: int | None = typer.Option(
+        None,
+        "--port",
+        min=1,
+        max=65535,
+        help="The port of the server. Default: 8000, or any free port when 8000 is taken.",
+    ),
+) -> None:
+    """Show the replay of a finished night in the browser, served from this computer.
+
+    The address of the replay page is printed: open it in a browser. Ctrl-C ends the command.
+
+    A night whose replay.json is missing, unreadable or made from another log is exported first.
+
+    That is `auction-night export RUN_DIR` with its default options, content gate included.
+
+    A replay.json that cannot be compared with the log is shown as it is, and never replaced.
+
+    Only the replay page and that replay.json are served, and only to this computer (127.0.0.1).
+
+    No model is called. A night whose show layer has models needs `auction-night show` first.
+
+    Exit status 0: stopped with Ctrl-C. 1: the export refused the night.
+
+    Exit status 2: a usage error, a file that cannot be used or a port that is taken.
+    """
+    from auction_night.llm.nightrun import CALLS_FILE, EVENTS_FILE
+
+    if not run_dir.is_dir():
+        _refuse("watch", 2, f"not a directory: {run_dir}")
+    if not (run_dir / EVENTS_FILE).is_file() and not (run_dir / REPLAY_FILE).is_file():
+        _refuse(
+            "watch",
+            2,
+            f"not the directory of a night: {run_dir} has neither events.jsonl nor replay.json",
+        )
+    viewer = _page_folder_or_exit("watch", run_dir)  # before anything is written
+    state = _replay_state(run_dir)
+    if state in ("missing", "broken", "stale"):
+        _export_night("watch", run_dir)
+    elif state == "unknown" and (run_dir / CALLS_FILE).is_file():
+        # Not replaced: it may hold findings that a person released, which a new export would lose.
+        _warn_unmatched_replay(run_dir)
+    _serve_replay("watch", run_dir, viewer, port)
 
 
 @app.command()

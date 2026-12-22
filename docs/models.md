@@ -21,18 +21,35 @@ uv run auction-night export runs/night-01
 
 ## Open models on your own machine
 
-A night can also run on an open model on your own machine, with nothing paid. `configs/night_local.yaml` puts one model in all six model seats and keeps the host and the judges scripted, so one model server is enough. Any server that speaks the OpenAI-compatible API works: vLLM on a GPU, or Ollama on a laptop.
+A night can also run on an open model on your own machine, with nothing paid. `configs/night_local.yaml` puts one model in all six model seats and keeps the host and the judges scripted, so one model server is enough. Any server that speaks the OpenAI-compatible API works. With vLLM:
 
 ```
 vllm serve Qwen/Qwen3-4B --served-model-name qwen3-4b --port 8001 \
   --enable-auto-tool-choice --tool-call-parser hermes --reasoning-parser qwen3
 export LOCAL_LLM_BASE_URL=http://127.0.0.1:8001/v1
-export AUCTION_NIGHT_SEED_LOCAL=$(python3 -c "import secrets; print(secrets.token_hex(16))")
-uv run auction-night run -c configs/night_local.yaml -o runs/local
-uv run auction-night export runs/local
 ```
 
-With Ollama, run `ollama pull qwen3:4b`, set `LOCAL_LLM_BASE_URL` to `http://127.0.0.1:11434/v1`, and write `model: qwen3:4b` in the seats of the configuration. On 2026-11-02 (UTC) Qwen3-4B on vLLM played a night in 142 s on one GPU, and all 139 model calls gave a valid action at the first attempt. A model of 0.8B parameters filled the fields of the wrong phase in most requests, so use 4B parameters or more.
+With Ollama, start the server in one terminal and run the other lines in a second one:
+
+```
+OLLAMA_CONTEXT_LENGTH=8192 ollama serve
+ollama pull qwen3:4b-instruct
+ollama cp qwen3:4b-instruct qwen3-4b
+export LOCAL_LLM_BASE_URL=http://127.0.0.1:11434/v1
+```
+
+The longest requests of a night take about 4,600 tokens with their answers. With less than 24 GiB of GPU memory Ollama starts with a context of 4,096, so the first line raises it. `ollama cp` gives the model the name that the configuration asks for.
+
+Then play the night:
+
+```
+export AUCTION_NIGHT_SEED_LOCAL=$(python3 -c "import secrets; print(secrets.token_hex(16))")
+uv run auction-night run -c configs/night_local.yaml -o runs/local --watch
+```
+
+To take one of the seats yourself, use `play` with `--human-seat 3` in the place of `run`.
+
+On 2026-11-02 (UTC) Qwen3-4B on vLLM played a night in 142 s on one GPU, and all 139 model calls gave a valid action at the first attempt. On 2026-12-22 (UTC) `qwen3:4b-instruct` on Ollama 0.40.16 played a whole night, and all 152 calls gave a valid action at the first attempt too. The tag `qwen3:4b` is the thinking variant: it took 56 s for a request that the instruct variant answered in 6 s, and the settings of the configuration do not turn its thinking off. A model of 0.8B parameters filled the fields of the wrong phase in most requests, so use 4B parameters or more.
 
 ## Cost
 

@@ -32,17 +32,43 @@
 
 ## 试一试
 
-需要 Python 3.12 及以上，以及 [uv](https://docs.astral.sh/uv/)。模拟夜不需要网络，也不需要密钥。
+### 直接看回放
+
+不用安装，在浏览器里打开就能看：
+
+- [演示夜第 10 件](https://yyyjh1.github.io/auction-night/viewer/index.html?replay=../docs/demo/trial-d01-r1.json#/n/trial-d01-r1/lot/10)：一件盲盒。听完各个座位的发言，先猜谁会拍下、多少钱成交，再看信封一个个打开。
+- [三分钟版](https://yyyjh1.github.io/auction-night/viewer/index.html?replay=../docs/demo/trial-d01-r1.json#/n/trial-d01-r1/recap)：演示夜的高光片段。
+- [赛季 s1 的六夜](docs/seasons_zh.md)：每一夜都能从第一件看到最后一件。
+
+### 不用密钥，模拟一夜
+
+需要 Python 3.12 及以上，以及 [uv](https://docs.astral.sh/uv/)。模型座位由脚本扮演，不调用任何 API。
 
 ```
 uv sync
-uv run auction-night run -c configs/night_mock.yaml -o runs/mock
-uv run auction-night replay --from runs/mock
-uv run auction-night export runs/mock
-python3 -m http.server --bind 127.0.0.1 8000
+uv run auction-night run -c configs/night_mock.yaml -o runs/mock --watch
 ```
 
-服务器提供的是启动它的那个文件夹，所以要在仓库根目录启动。然后打开 <http://127.0.0.1:8000/viewer/index.html?replay=../runs/mock/replay.json>。
+跑完会打印回放的地址，在浏览器里打开就能看。看完按 Ctrl-C 结束。
+
+### 和本地模型同桌
+
+你在终端里坐 3 号座位，另外五个模型座位由自己机器上的开源模型来打，不花钱。先用 vLLM 启动模型：
+
+```
+vllm serve Qwen/Qwen3-4B --served-model-name qwen3-4b --port 8001 \
+  --enable-auto-tool-choice --tool-call-parser hermes --reasoning-parser qwen3
+```
+
+再开一个终端入座：
+
+```
+export LOCAL_LLM_BASE_URL=http://127.0.0.1:8001/v1
+export AUCTION_NIGHT_SEED_LOCAL=$(python3 -c "import secrets; print(secrets.token_hex(16))")
+uv run auction-night play -c configs/night_local.yaml -o runs/me --human-seat 3 --watch
+```
+
+轮到你时，终端会给出这个座位能看到的信息，你输入数字或文字作答。打完同样会打印回放的地址。用 Ollama 的命令在 [docs/models_zh.md](docs/models_zh.md#自己机器上的开源模型)。
 
 ## 接真模型
 

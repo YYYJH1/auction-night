@@ -23,7 +23,10 @@ const ZH = Object.freeze({
   'hero.caption': '演示夜第 5 件，盲盒：赢家付 95 买下真值 84 的东西，正是赢家诅咒。',
 
   'start.title': '先看这个',
-  'start.note': '这三项都在回放页里打开。',
+  'start.note': '都在回放页里打开。',
+  'start.guess.title': '先猜再看',
+  'start.guess.body': '演示夜第 10 件是盲盒。听完各个座位的发言，猜谁会拍下、多少钱成交，再看信封一个个打开。',
+  'start.guess.go': '猜一次',
   'start.lot.title': '演示夜第 5 件',
   'start.lot.body': '盲盒拍卖。座位依次发言，内心独白挂在每句话下面，密封出价一个个拆开，最后公布真值。',
   'start.lot.go': '看这一件',
@@ -63,7 +66,8 @@ const ZH = Object.freeze({
   'night.go': '看回放',
 
   'run.title': '自己跑一夜',
-  'run.body': '模拟夜不需要网络，也不需要密钥，装好 Python 3.12 和 uv，几条命令就能在自己的机器上打一夜，再用同一个回放页看。',
+  'run.body':
+    '装好 Python 3.12 和 uv，两条命令就能在自己的机器上模拟一夜，不需要密钥，跑完直接看回放。也可以请自己机器上的开源模型坐上桌，你来当其中一个座位。',
   'run.go': '试一试',
 
   'footer.repo': 'GitHub 仓库',
@@ -85,6 +89,10 @@ const EN = Object.freeze({
 
   'start.title': 'Start here',
   'start.note': 'These open in the replay page, which is in Chinese.',
+  'start.guess.title': 'Guess before you see',
+  'start.guess.body':
+    'Lot 10 of the demo night is a blind box. Read the table talk, guess who wins it and at what price, then watch the envelopes open.',
+  'start.guess.go': 'Make a guess',
   'start.lot.title': 'Lot 5 of the demo night',
   'start.lot.body':
     'A blind box. The seats talk, each line with a private thought under it, the sealed bids open one by one, and the true value comes last.',
@@ -133,7 +141,7 @@ const EN = Object.freeze({
 
   'run.title': 'Run a night yourself',
   'run.body':
-    'A mock night needs no network and no key, so with Python 3.12 and uv installed, a few commands play a night on your own machine, and the same replay page shows it.',
+    'With Python 3.12 and uv installed, two commands play a mock night on your own machine without a key, and its replay is ready when the night is over. You can also seat an open model from your own machine and take one of the seats yourself.',
   'run.go': 'Try it',
 
   'footer.repo': 'GitHub repository',

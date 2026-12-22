@@ -374,9 +374,10 @@ test('the stage plays both clocks to the end, with and without the lens, and the
       const overlay = one(root, '.overlay');
       stage.update(0);
       assert.ok(overlay.classList.contains('is-pending'), 'not before the hammer');
-      stage.update(stage.durationOf(lotNo));
+      stage.update(stage.durationOf(lotNo, lens));
       assert.ok(!overlay.classList.contains('is-pending'), 'after it');
-      assert.equal(all(root, '.verdict-body').length, 1);
+      assert.equal(all(root, '.bids .verdict-body').length, 1);
+      assert.equal(all(root, '.now .verdict-body').length, 1, 'and the panel says the same');
     }
   }
 });
@@ -394,14 +395,16 @@ test('the stage hands the lens to the animation: the winner exit price is on the
   assert.ok(![...textNodes(root)].some((n) => /退出价是 180|赢家的退出价/.test(n.data)));
 });
 
-test('the length of a lot does not depend on the lens', () => {
+test('with the lens a lot is never shorter than without it, and drawing it changes neither length', () => {
   const doc = new FakeDocument();
   const root = doc.createElement('main');
   const stage = createStage(doc, root, model);
-  const lengths = [1, 2].map((lotNo) => stage.durationOf(lotNo));
+  const lengths = () => [1, 2].map((lotNo) => [stage.durationOf(lotNo, true), stage.durationOf(lotNo, false)]);
+  const before = lengths();
+  for (const [on, off] of before) assert.ok(on >= off && off > 0, `${on} ${off}`);
   stage.render(1, true);
   stage.render(1, false);
-  assert.deepEqual([1, 2].map((lotNo) => stage.durationOf(lotNo)), lengths);
+  assert.deepEqual(lengths(), before);
 });
 
 test('the note about the winner exit price reads right whether it was above, at or below the price paid', () => {

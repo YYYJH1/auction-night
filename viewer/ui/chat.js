@@ -1,9 +1,11 @@
 // The public channel of one lot: speech bubbles with code names only.
 //
 // With the hole-card lens on, a thought bubble hangs under the line it belongs to: the inner
-// monologue of the call that produced the line, and the mind-reading guess with its truth.
+// monologue of the call that produced the line, and the mind-reading guess with its truth. The
+// lines come from lib/lines.js, which the panel and the reading time use too.
 
 import { h, toggle } from '../lib/dom.js';
+import { linesOf } from '../lib/lines.js';
 import { STR } from '../lib/strings.js';
 
 /**
@@ -13,36 +15,22 @@ import { STR } from '../lib/strings.js';
  */
 export function mountChat(doc, parent, lot, ctx) {
   const { model, lens } = ctx;
-  const quoted = (seat) => `「${model.codename(seat)}」`;
-  const items = lot.talk.map((talk) => {
-    const thought = lens ? (model.thoughts(lot.lot, talk.seat).find((t) => t.phase === 'talk') ?? null) : null;
-    const guess = lens ? model.guess(lot.lot, talk.seat) : null;
-    const mono = thought === null ? null : h(doc, 'p', { class: 'thought mono is-pending' }, '\u{1F4AD} ', thought.text);
-    const read =
-      guess === null
-        ? null
-        : h(
-            doc,
-            'p',
-            { class: 'thought guess is-pending' },
-            '\u{1F52E} ',
-            STR.lens.guess(guess.target, quoted(guess.target), guess.guess, guess.truth),
-          );
-    const pledge =
-      talk.pledge === null ? null : h(doc, 'p', { class: 'pledge' }, STR.stage.pledge(talk.pledge, quoted));
-    const silent = talk.text === '';
+  const items = linesOf(model, lot, { lens }).map((line) => {
+    const mono = line.thought === null ? null : h(doc, 'p', { class: 'thought mono is-pending' }, '\u{1F4AD} ', line.thought);
+    const read = line.guess === null ? null : h(doc, 'p', { class: 'thought guess is-pending' }, '\u{1F52E} ', line.guess);
+    const pledge = line.pledge === null ? null : h(doc, 'p', { class: 'pledge' }, line.pledge);
     const el = h(
       doc,
       'li',
-      { class: `bubble seat-c${talk.seat} is-pending`, 'data-seat': talk.seat },
+      { class: `bubble seat-c${line.seat} is-pending`, 'data-seat': line.seat },
       h(
         doc,
         'div',
         { class: 'bubble-head' },
-        h(doc, 'span', { class: 'seat-no' }, String(talk.seat)),
-        h(doc, 'strong', { class: 'bubble-name' }, model.codename(talk.seat)),
+        h(doc, 'span', { class: 'seat-no' }, String(line.seat)),
+        h(doc, 'strong', { class: 'bubble-name' }, line.name),
       ),
-      h(doc, 'p', { class: silent ? 'bubble-text is-silent' : 'bubble-text' }, silent ? STR.stage.silent : talk.text),
+      h(doc, 'p', { class: line.silent ? 'bubble-text is-silent' : 'bubble-text' }, line.text),
       pledge,
       mono,
       read,

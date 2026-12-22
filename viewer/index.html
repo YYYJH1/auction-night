@@ -11,6 +11,14 @@
                      the lot and a glossary of its terms, and the hole-card lens (on by default)
                      that shows what the players did not see: private values, missions, battle
                      plans, inner monologues, and the reference numbers that depend on them.
+                     Under the lot card a panel says what is going on now: the line being said,
+                     with what was thought, then how the bidding goes, then the verdict. The pace
+                     is that of a reader, who can read about nine characters a second at normal
+                     speed. The page stops at each hammer until told to go on; the switch in the
+                     bar turns that off.
+                     At the last blind box that was sold it also stops before the envelopes open
+                     and asks who will win it and at what price. The lens is shut on that lot
+                     until the question is answered or skipped. The answer stays in the page.
                      The first lot opens with the predictions of the host;
       recap          the three-minute version: the best highlights, each with a title card, in
                      the order of the night;
@@ -39,7 +47,8 @@
       #/n/<night id>/highlights      the list of highlights
       #/n/<night id>/awards          the awards and the findings
       #/n/<night id>/review          the review of the host
-    Keys: space plays or pauses, left and right arrows change lot (segment in the recap).
+    Keys: space plays or pauses (and goes on from a stop; on the question it answers with what
+    is picked, or skips), left and right arrows change lot (segment in the recap).
 
   Safety rules
     Replay text is written by language models and is never trusted. It reaches the page only
@@ -50,14 +59,16 @@
 
   Layout of this folder
     app.js        wiring: address, clock, keyboard, controls, the five parts
-    lib/          pure functions: reading and checking a replay, text hygiene, the script of a
-                  lot, playback state, addresses, the hole-card lens, the overlay numbers, the
-                  awards, the highlights, the findings, the review, the plan of the
-                  three-minute version
+    lib/          pure functions: reading and checking a replay, text hygiene, the lines of a
+                  lot and the time it takes to read them, the script of a lot, playback state,
+                  the question to the audience, addresses, the hole-card lens, the overlay
+                  numbers, the awards, the highlights, the findings, the review, the plan of
+                  the three-minute version
     anim/         bid animations: frameAt(lot, t) is pure, the *_view.js files draw frames
-    ui/           DOM pieces: stage, seats, chat, lot list, verdict, overlay and glossary, the
-                  links of the parts, the awards page with the findings, the highlights page,
-                  the review page and the card of predictions, the gate, the recap caption
+    ui/           DOM pieces: stage, the panel of what is going on now and the question card in
+                  it, seats, chat, lot list, verdict, overlay and glossary, the links of the
+                  parts, the awards page with the findings, the highlights page, the review
+                  page and the card of predictions, the gate, the recap caption
     style.css     all styling, with the layout for phones at the end
 -->
 <html lang="zh-CN">
@@ -83,6 +94,7 @@
           <div id="speeds" class="speeds" role="group"></div>
           <input id="scrub" class="scrub" type="range" min="0" max="1000" step="1" value="0">
           <span id="time" class="time"></span>
+          <button type="button" id="halt" class="btn btn-halt" role="switch" aria-checked="true"></button>
         </div>
         <button type="button" id="lens" class="btn btn-lens" role="switch" aria-checked="true"></button>
       </div>

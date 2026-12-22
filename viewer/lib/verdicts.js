@@ -156,6 +156,13 @@ export function sidesOf(finding) {
 }
 
 /**
+ * Whether a finding tells how lot `lotNo` went, whatever the lens: a broken pledge on it says that
+ * the seat did bid, or that it took the lot itself.
+ */
+export const pledgeBrokenOn = (model, lotNo) =>
+  model.verdicts.some((v) => v.kind === 'pledge_violation' && v.lots.includes(lotNo));
+
+/**
  * Everything the findings may show.
  *   lens       the switch it was made for
  *   absent     [{judge, number, vendor, reason, reasonText, text}] the judges that gave no usable

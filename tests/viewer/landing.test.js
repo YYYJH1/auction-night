@@ -10,6 +10,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 
+import { guessLotOf } from '../../viewer/lib/guess.js';
 import { parseReplay } from '../../viewer/lib/load.js';
 import { parseHash, replayParam, resolveReplayUrl } from '../../viewer/lib/route.js';
 import { INDEX_URL, loadBoard, loadIndex, parseBoard, parseIndex, percentText, replayHref, tenthsText } from '../../site/board.js';
@@ -113,10 +114,11 @@ test('the GIF follows the colour scheme as in the README, and the width and heig
 // The links of "Start here": the replay page has to accept each one.
 const startLinks = [...bare.matchAll(/<a class="card" href="([^"]+)">/g)].map((m) => m[1]);
 
-test('the three links of "Start here" open the demo night, its lot 5, its three-minute version and its awards', () => {
-  assert.equal(startLinks.length, 3);
+test('the four links of "Start here" open the demo night: the lot of the question, lot 5, the three-minute version, the awards', () => {
+  assert.equal(startLinks.length, 4);
   const BASE = 'http://example.test/viewer/index.html';
   const views = [];
+  const lots = [];
   for (const href of startLinks) {
     const url = new URL(href, 'http://example.test/index.html');
     assert.equal(url.pathname, '/viewer/index.html');
@@ -129,10 +131,15 @@ test('the three links of "Start here" open the demo night, its lot 5, its three-
     assert.equal(link.night, model.night.id, 'the address names the night that the file holds');
     views.push(link.view);
     if (link.view === 'lot') assert.ok(model.lotNos.includes(link.lot), `lot ${link.lot} was played`);
-    if (link.view === 'lot') assert.equal(link.lot, 5);
+    if (link.view === 'lot') lots.push(link.lot);
     if (link.view === 'recap') assert.ok(model.highlights.length > 0, 'a three-minute version needs highlights');
   }
-  assert.deepEqual(views, ['lot', 'recap', 'awards']);
+  assert.deepEqual(views, ['lot', 'lot', 'recap', 'awards']);
+  // the first card is the guess: the page asks its question on that lot, the blind box of the text
+  const model = parseReplay(read('docs/demo/trial-d01-r1.json'));
+  assert.deepEqual(lots, [10, 5]);
+  assert.equal(guessLotOf(model), lots[0]);
+  for (const lang of LANGS) assert.ok(STR[lang]['start.guess.body'].includes(`${lots[0]}`), `${lang} names the lot`);
 });
 
 // ------------------------------------------------------------------------------ the texts

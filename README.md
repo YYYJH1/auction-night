@@ -32,17 +32,43 @@ The site at <https://yyyjh1.github.io/auction-night/> has the replay of the demo
 
 ## Try it
 
-Python 3.12 or newer and [uv](https://docs.astral.sh/uv/) are required. A mock night needs no network and no key.
+### Watch a replay
+
+Nothing to install. These open in the browser:
+
+- [Lot 10 of the demo night](https://yyyjh1.github.io/auction-night/viewer/index.html?replay=../docs/demo/trial-d01-r1.json#/n/trial-d01-r1/lot/10): a blind box. Read the table talk, guess who wins it and at what price, then watch the envelopes open.
+- [The three-minute version](https://yyyjh1.github.io/auction-night/viewer/index.html?replay=../docs/demo/trial-d01-r1.json#/n/trial-d01-r1/recap): the best moments of the demo night.
+- [The six nights of season s1](docs/seasons.md), each from the first lot to the last.
+
+### Play a mock night without a key
+
+Python 3.12 or newer and [uv](https://docs.astral.sh/uv/) are required. Scripts play the model seats, and no API is called.
 
 ```
 uv sync
-uv run auction-night run -c configs/night_mock.yaml -o runs/mock
-uv run auction-night replay --from runs/mock
-uv run auction-night export runs/mock
-python3 -m http.server --bind 127.0.0.1 8000
+uv run auction-night run -c configs/night_mock.yaml -o runs/mock --watch
 ```
 
-The server serves the folder it is started in, so start it in the root of the repository. Then open <http://127.0.0.1:8000/viewer/index.html?replay=../runs/mock/replay.json>.
+When the night is over, the command prints the address of its replay to open in a browser. Press Ctrl-C when you are done.
+
+### Sit down with a local model
+
+You take seat 3 at the terminal, and an open model on your own machine plays the other five model seats at no cost. Serve the model with vLLM first:
+
+```
+vllm serve Qwen/Qwen3-4B --served-model-name qwen3-4b --port 8001 \
+  --enable-auto-tool-choice --tool-call-parser hermes --reasoning-parser qwen3
+```
+
+Then take your seat in a second terminal:
+
+```
+export LOCAL_LLM_BASE_URL=http://127.0.0.1:8001/v1
+export AUCTION_NIGHT_SEED_LOCAL=$(python3 -c "import secrets; print(secrets.token_hex(16))")
+uv run auction-night play -c configs/night_local.yaml -o runs/me --human-seat 3 --watch
+```
+
+On your turn the terminal shows what your seat may see, and you answer with numbers or text. The address of the replay is printed at the end here too. The commands for Ollama are in [docs/models.md](docs/models.md#open-models-on-your-own-machine).
 
 ## Real models
 

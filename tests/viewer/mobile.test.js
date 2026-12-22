@@ -93,7 +93,7 @@ test('no rule asks for a fixed width wider than a phone, and no grid column is w
 });
 
 test('long text breaks instead of widening the page', () => {
-  for (const selector of ['.recap-text', '.light-text', '.winner-name', '.award-basis', '.award-rule dd', '.verdict-quote', '.verdict-basis', '.review-para', '.pred-text']) {
+  for (const selector of ['.recap-text', '.light-text', '.winner-name', '.award-basis', '.award-rule dd', '.verdict-quote', '.verdict-basis', '.review-para', '.pred-text', '.now-line', '.now-mono', '.now-doing', '.host-line']) {
     const found = rules(css).find((rule) => rule.selectors.some((s) => s === selector || s.endsWith(selector)) && /overflow-wrap:\s*anywhere/.test(rule.body));
     assert.ok(found, `${selector} breaks long words`);
   }
@@ -172,4 +172,38 @@ test('the same holds for the pieces mounted on their own', () => {
     mountOpeningCard(doc, parent, model);
     assert.deepEqual(uncovered(parent), []);
   }
+});
+
+test('on a phone the card of the question is one column of cards that a finger can hit, and long names break', () =>
+  withPage({}, async (page) => {
+    const text = JSON.stringify(loadFixture(SEALED));
+    await page.chooseFile({ size: text.length, text: async () => text });
+    page.navigate('#/n/fixture-sealed-0001/lot/4');
+    page.el('scrub').value = '1000';
+    page.el('scrub').dispatch('input');
+    const stage = page.el('lot-stage');
+    assert.ok([...stage.querySelectorAll('.pick')].length >= 2, 'the question is up');
+    assert.equal([...stage.querySelectorAll('.band')].length, 5);
+    const members = new Set(covered.flatMap((selector) => stage.querySelectorAll(selector)));
+    for (const el of stage.querySelectorAll('button')) assert.ok(members.has(el), `${el.localName}.${el.className}`);
+
+    assert.ok(covered.includes('.pick'), '.pick has a height of 44 px');
+    const wide = touchRules.filter((rule) => /min-width:\s*44px/.test(rule.body)).flatMap((rule) => rule.selectors);
+    assert.ok(wide.includes('.pick'), '.pick has a width of 44 px');
+    const list = (source) => rules(source).find((rule) => rule.selectors.includes('.pick-list'));
+    assert.match(list(css).body, /grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\)/);
+    assert.match(list(media('(max-width: 640px)')).body, /grid-template-columns:\s*minmax\(0, 1fr\)/);
+    for (const selector of ['.pick-name', '.pick-line', '.pick-pledge', '.now-mine', '.now-result']) {
+      const found = rules(css).find((rule) => rule.selectors.includes(selector) && /overflow-wrap:\s*anywhere/.test(rule.body));
+      assert.ok(found, `${selector} breaks long words`);
+    }
+  }));
+
+test('what is picked, what was right and what cannot be pressed can each be told apart', () => {
+  const body = (selector) => rules(css).filter((rule) => rule.selectors.includes(selector)).map((rule) => rule.body).join('');
+  assert.match(body(".pick[aria-pressed='true']"), /border-color:\s*var\(--accent\)/);
+  assert.match(body(".band[aria-pressed='true']"), /background:\s*var\(--accent\)/);
+  assert.match(body('.now-result .is-hit strong'), /color:\s*var\(--gain\)/);
+  assert.match(body('.now-result .is-miss strong'), /color:\s*var\(--loss\)/);
+  assert.match(body('button:disabled'), /opacity:\s*0?\.\d+/);
 });

@@ -26,6 +26,10 @@ Twelve lots, two for each format, in an order drawn from the deal seed. The rule
 
 The replay page plays each lot on its own and offers a three-minute version of the night, the list of highlights, the awards with the findings of the judges and the program, and the host's review. The highlights and the review give away how the night ended, so they stay folded until the night has been watched to its end or the reader unfolds them.
 
+While a lot plays, a panel under the lot card says what is going on: who is saying what, how far the bidding is, and who won at what price. A line stays for one second per nine characters, the public words first and the private thought after them. The replay stops when the hammer falls and goes on with the button in the panel or the space bar, and a switch in the control bar turns this stop off.
+
+At the last blind box sold that night, the replay stops before the envelopes open and asks the viewer who will win it and in which range the price will fall. The hole-card lens stays closed until the viewer has answered or skipped the question.
+
 <p align="center"><picture>
 <source media="(prefers-color-scheme: dark)" srcset="assets/awards-dark.png">
 <img alt="The awards page of night trial-d01-r1: cards for the awards, each with its winner, the figure behind it, the rule and the lower limit" src="assets/awards-light.png" width="880"></picture></p>
@@ -41,7 +45,7 @@ Before the first lot the host reads four fixed predictions about how the models 
 
 </details>
 
-The replay page has no dependencies. Besides the replay named in its address, it opens one chosen with its file button. A link can name a lot or a view after `#/n/<night id>`: `/lot/<k>`, `/recap`, `/highlights`, `/awards` or `/review`. The night of the pictures in this file and of the GIF in the README is in `docs/demo/trial-d01-r1.json`, so with the server of [Try it](../README.md#try-it) running, <http://127.0.0.1:8000/viewer/index.html?replay=../docs/demo/trial-d01-r1.json#/n/trial-d01-r1/lot/5> opens the lot of the GIF.
+The replay page has no dependencies. Besides the replay named in its address, it opens one chosen with its file button. A link can name a lot or a view after `#/n/<night id>`: `/lot/<k>`, `/recap`, `/highlights`, `/awards` or `/review`. The night of the pictures in this file and of the GIF in the README is in `docs/demo/trial-d01-r1.json`, and the lot of the GIF opens [online](https://yyyjh1.github.io/auction-night/viewer/index.html?replay=../docs/demo/trial-d01-r1.json#/n/trial-d01-r1/lot/5). To watch it offline, run `python3 -m http.server --bind 127.0.0.1 8000` in the root of the repository and open <http://127.0.0.1:8000/viewer/index.html?replay=../docs/demo/trial-d01-r1.json#/n/trial-d01-r1/lot/5>.
 
 ## How it is built
 

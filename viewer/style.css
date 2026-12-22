@@ -184,6 +184,15 @@ a.view-link:hover {
   border-color: var(--accent);
 }
 
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.btn:not(.btn-primary):disabled:hover {
+  border-color: var(--line);
+}
+
 .btn:focus-visible,
 .scrub:focus-visible,
 .file-btn:focus-within,
@@ -215,6 +224,11 @@ a.view-link:hover {
 .btn-lens[aria-checked='true'] {
   border-color: var(--thought);
   color: var(--thought);
+}
+
+.btn-halt[aria-checked='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 .scrub {
@@ -449,6 +463,298 @@ a.lot-link:hover {
   font-size: 13px;
   letter-spacing: 0.06em;
   color: var(--muted);
+}
+
+/* ------------------------------------------------------------------- what is going on now */
+
+/* The panel under the lot card. All the lines of the lot sit in one cell of a grid and only the
+   current one shows, so that the longest line sets the height and nothing jumps between lines. */
+.now {
+  padding: 14px 18px 16px;
+  border: 1px solid var(--accent);
+  border-radius: 14px;
+  background: var(--panel);
+  scroll-margin-top: calc(var(--topbar-h) + 12px);
+}
+
+/* Room for the verdict and the button, so that the page below does not move when the hammer
+   falls. The button for a finger is higher, and --now-touch is what it adds. */
+.now {
+  --now-room: 132px;
+  --now-touch: 0px;
+}
+
+/* The verdict of an all-pay lot is two lines longer. */
+.now.is-long {
+  --now-room: 184px;
+}
+
+/* On the lot of the question, one or two lines say after the hammer whether the guess was
+   right. */
+.now[data-guessed='1'] {
+  --now-room: 163px;
+}
+
+.now[data-guessed='2'] {
+  --now-room: 186px;
+}
+
+.now[data-phase='bid'],
+.now[data-phase='hammer'] {
+  min-height: calc(var(--now-room) + var(--now-touch));
+}
+
+/* On the lot card the speaker, the count, the button and the first line are there, unseen, so
+   that nothing moves when the line comes. A sentence stands in the place of the speaker. */
+.now[data-phase='card'] .now-who,
+.now[data-phase='card'] .now-count,
+.now[data-phase='card'] .now-next,
+.now[data-phase='card'] .now-lines {
+  visibility: hidden;
+}
+
+.now-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.now-soon {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  margin: 0;
+  font-size: 17px; /* that of the speaker's name */
+}
+
+.now-who {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.now-name {
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+
+.now-count {
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.now-lines {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.now-item {
+  grid-area: 1 / 1;
+}
+
+.now-item:not(.is-current) {
+  visibility: hidden;
+}
+
+.now-line,
+.now-doing {
+  margin: 0;
+  font-size: 21px;
+  line-height: 1.5;
+}
+
+.now-line,
+.now-mono,
+.now-doing,
+.now-host .host-line {
+  overflow-wrap: anywhere;
+}
+
+.now-line.is-silent {
+  font-style: italic;
+  color: var(--muted);
+}
+
+.now-item .pledge {
+  font-size: 13.5px;
+}
+
+/* The two little circles of a thought stay in the gap under the line above it. */
+.now .thought.now-mono {
+  margin-top: 14px;
+  font-size: 15.5px;
+}
+
+.now .thought.now-mono::before {
+  top: -9px;
+}
+
+.now .thought.now-mono::after {
+  top: -13px;
+}
+
+/* A thought that is not due yet keeps its place. */
+.now .thought.is-held {
+  visibility: hidden;
+}
+
+.now-verdict .verdict-body {
+  margin-top: 0;
+}
+
+.now-verdict .verdict-main {
+  font-size: 21px;
+}
+
+.now-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 14px;
+}
+
+.now-note {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
+.now-host {
+  margin-top: 14px;
+}
+
+.now-host .host-line {
+  margin: 0;
+}
+
+/* ---------------------------------------------------------------- the audience's guess */
+
+.now-title {
+  margin: 0 0 4px;
+  font-size: 20px;
+}
+
+.now-sub {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
+.now-q {
+  margin: 14px 0 8px;
+  font-weight: 600;
+}
+
+/* The seats to choose from, each with what it said aloud. */
+.pick-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pick {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  height: 100%;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-2);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pick:hover,
+.pick[aria-pressed='true'] {
+  border-color: var(--accent);
+}
+
+.pick[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.pick:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.pick-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pick-name,
+.pick-line,
+.pick-pledge {
+  overflow-wrap: anywhere;
+}
+
+.pick-line {
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
+.pick-pledge {
+  font-size: 12.5px;
+  color: var(--accent);
+}
+
+.band-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.band[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+/* What was guessed, with the bidding, and how it fared, under the verdict. */
+.now-mine {
+  margin: 8px 0 0;
+  font-weight: 600;
+}
+
+.now-result {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Both write the name of a seat. */
+.now-mine,
+.now-result {
+  overflow-wrap: anywhere;
+}
+
+.now-result .is-hit strong {
+  color: var(--gain);
+}
+
+.now-result .is-miss strong {
+  color: var(--loss);
 }
 
 /* ---------------------------------------------------------------------------------- seats */
@@ -2187,6 +2493,11 @@ html {
 }
 
 @media (max-width: 860px) {
+  /* The bar scrolls away here, so nothing hides the top of the panel. */
+  .now {
+    scroll-margin-top: 12px;
+  }
+
   .topbar {
     position: static;
   }
@@ -2264,6 +2575,16 @@ html {
     position: static;
     max-height: none;
   }
+
+  .now {
+    scroll-margin-top: 12px;
+  }
+}
+
+@media (max-height: 520px), (pointer: coarse) {
+  .now {
+    --now-touch: 13px;
+  }
 }
 
 @media (max-width: 640px) {
@@ -2340,10 +2661,41 @@ html {
     margin-left: auto;
   }
 
+  /* The progress bar takes the width that the switch for the stop leaves on its row. When the
+     switch is hidden, in the three-minute version, the bar has the row to itself. */
   .scrub {
     order: 11;
-    flex: 1 1 100%;
+    flex: 1 1 calc(100% - 150px);
+    min-width: 0;
     width: auto;
+  }
+
+  .btn-halt {
+    order: 12;
+  }
+
+  /* The lines are smaller here, which makes up for most of the higher button. */
+  .now {
+    --now-touch: 5px;
+    padding: 12px 14px 14px;
+  }
+
+  .now-line,
+  .now-doing,
+  .now-verdict .verdict-main {
+    font-size: 18px;
+  }
+
+  .now .thought.now-mono {
+    font-size: 15px;
+  }
+
+  .pick-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pick-line {
+    font-size: 13px;
   }
 
   .dut-cells {
@@ -2389,6 +2741,11 @@ html {
   .view-link,
   .recap-go {
     padding: 0 14px;
+  }
+
+  .pick {
+    min-width: 44px;
+    min-height: 44px;
   }
 
   .speed {

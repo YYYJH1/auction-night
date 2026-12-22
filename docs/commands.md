@@ -2,7 +2,7 @@
 
 # Commands
 
-`uv run auction-night <command> --help` lists every option of a command. A command exits with status 0 when it succeeds and 2 on a usage error or a file it cannot use. `replay` and `export` exit with 1 when they refuse a night, `show` when a model of the show layer gets no answer, the cost cap stops it or the night does not replay, and `seeds reveal` and `seeds verify` when a seed does not open its commitment or a check fails.
+`uv run auction-night <command> --help` lists every option of a command. A command exits with status 0 when it succeeds and 2 on a usage error or a file it cannot use. `replay`, `export` and `watch` exit with 1 when they refuse a night, `show` when a model of the show layer gets no answer, the cost cap stops it or the night does not replay, and `seeds reveal` and `seeds verify` when a seed does not open its commitment or a check fails.
 
 | Command | What it does |
 | --- | --- |
@@ -13,6 +13,7 @@
 | `estimate -c configs/night_bailian.yaml` | Prices a night in tokens and dollars before it runs. See Cost in [models.md](models.md). |
 | `season runs/mock` | Builds the leaderboard (mean surplus per night, with bootstrap rank intervals) from finished night directories, reading the `events.jsonl` and `config.yaml` of each. |
 | `export runs/mock` | Turns a recorded night into `replay.json`, the file the replay page plays. The night is played again from its cassette and every public text goes through the content gate. If the night is refused (the gate stops it, or the replay does not match the log), nothing is written and the exit status is 1. |
+| `watch runs/mock` | Shows the replay of a night in the browser. When the directory has no `replay.json`, or one that no longer matches the log, it is exported first with the default options of `export`. The command then serves the replay page on this machine, prints an address that opens at once, and stops with Ctrl-C. It uses port 8000, or a free one when that is taken, and `--port` names another. `run` and `play` do the same at the end of the night with `--watch`. |
 | `show runs/night-01` | Calls the models of the show layer on a recorded night and records what they say. The host, the two judges and the content classifier work after the night, and `export` never calls them: when one of them is a model, `export` reads its answers from `host_calls.jsonl`, `judge_calls.jsonl` or `scan_calls.jsonl` in the run directory, and `show` writes those files. The night is played again from its cassette, so the seats call nothing, and a role that is a mock runs on the spot and leaves no file. The calls are priced from the price list, and `limits.max_cost_per_night_usd` also caps what the show layer may spend, on its own. If a model gets no answer or the cap stops the calls, nothing is written and the exit status is 1. A recording that already exists is refused unless `--overwrite` is given. |
 | `seeds` | Holds the seed commitments of a season. `seeds new` draws a secret seed for every deck and writes the commitments to publish before the season, with the seeds in a private file outside the repository. `seeds plan` writes the configuration of every night, `seeds env` prints the line that gives a night its seed, `seeds reveal` opens the commitments after the season, and `seeds verify --commitments seasons/s1/commitments.json --seeds seasons/s1/seeds.json seasons/s1` checks them against the nights and draws their cards again. The steps are described under Seed commitments in [TRANSPARENCY.md](../TRANSPARENCY.md). |
 
@@ -26,7 +27,7 @@ Samples use actions with complete usage, including their retries. Phases without
 samples and the show layer use the baseline assumptions.
 
 After an overwrite, `run` and `play` warn if the saved replay's log digest is missing or out of
-date. Run `export` again to refresh it.
+date. Run `export` again to refresh it. `watch` refreshes an outdated replay by itself.
 
 ## Development
 

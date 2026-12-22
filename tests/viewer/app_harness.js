@@ -11,7 +11,7 @@ import { FakeDocument } from './fake_dom.js';
 const ELEMENTS = [
   ['header', 'topbar'], ['p', 'night-label'], ['nav', 'views'], ['div', 'controls'], ['div', 'transport'], ['button', 'btn-prev'],
   ['button', 'btn-play'], ['button', 'btn-next'], ['div', 'speeds'], ['input', 'scrub'], ['span', 'time'],
-  ['button', 'lens'], ['input', 'file'], ['span', 'file-label'], ['div', 'panel'], ['div', 'app'],
+  ['button', 'lens'], ['button', 'halt'], ['input', 'file'], ['span', 'file-label'], ['div', 'panel'], ['div', 'app'],
   ['h2', 'lots-title'], ['ol', 'lot-list'], ['main', 'stage'], ['div', 'recap-bar'], ['div', 'lot-stage'],
   ['div', 'page'],
 ];
@@ -169,6 +169,23 @@ export async function launch({
     run(seconds) {
       const count = Math.round((seconds * 1000) / 16);
       for (let i = 0; i < count && pending.size > 0; i += 1) page.frame(16);
+    },
+    /**
+     * Watch for `seconds` of wall clock time, in frames of `ms`, as a viewer who presses play
+     * whenever the page holds at a stop, until the time is used up or the night is over. A stop
+     * is told by data-hold on the panel, not by the play button: after the end of the night that
+     * button would start the night again.
+     */
+    watch(seconds, ms = 250) {
+      const count = Math.round((seconds * 1000) / ms);
+      for (let i = 0; i < count; i += 1) {
+        if (pending.size === 0) {
+          if (!byId.get('lot-stage').querySelector('.now')?.hasAttribute('data-hold')) break;
+          page.click('btn-play');
+          if (pending.size === 0) break;
+        }
+        page.frame(ms);
+      }
     },
     click: (id) => byId.get(id).dispatch('click'),
     /** The page element that holds the custom properties, and a way to resize the top bar. */

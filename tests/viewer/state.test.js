@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { formatHash, formatMomentHash } from '../../viewer/lib/route.js';
-import { initialState, reduce, SPEEDS } from '../../viewer/lib/state.js';
+import { buildScript, sameMoment } from '../../viewer/lib/script.js';
+import { initialState, isMoving, reduce, SPEEDS } from '../../viewer/lib/state.js';
 
 const ctx = { nightId: 'night-1', lotNos: [1, 2, 3, 4], durationOf: (lot) => 20 + lot };
 const hash = (lot) => formatHash('night-1', lot);
@@ -10,7 +11,7 @@ const apply = (state, action, c = ctx) => reduce(state, action, c);
 const start = (options) => initialState(ctx, options);
 
 test('a night starts at lot 1, playing at normal speed, with the lens on', () => {
-  assert.deepEqual(start(), { lot: 1, t: 0, playing: true, speed: 1, lens: true });
+  assert.deepEqual(start(), { lot: 1, t: 0, playing: true, speed: 1, lens: true, halt: true, hold: null, guess: null });
 });
 
 test('a deep link chooses the first lot, an unknown lot falls back to the first played lot', () => {
@@ -262,7 +263,7 @@ test('seeking stays inside the lot and keeps playing', () => {
   assert.equal(apply(s, { type: 'seek', t: 7 }).state.playing, true);
 });
 
-test('the lens is a switch of its own and does not move the clock', () => {
+test('without the scripts of the lots the lens is a switch of its own and does not move the clock', () => {
   const s = { ...start(), t: 5 };
   const off = apply(s, { type: 'lens', value: false }).state;
   assert.equal(off.lens, false);
@@ -275,4 +276,141 @@ test('unknown actions do nothing and states are never changed in place', () => {
   assert.equal(apply(s, { type: 'dance' }).state, s);
   assert.doesNotThrow(() => apply(s, { type: 'tick', dt: 0.1 }));
   assert.doesNotThrow(() => apply(s, { type: 'goto', lot: 2 }));
+});
+
+// -------------------------------------------------------------------- the stop at the hammer
+
+// Every lot here has two lines and a bid animation of 10 seconds, with the hammer at second 4
+// and the next new thing at second 7. With the lens there is a thought under each line and a
+// line of the host.
+const twoLines = { talk: [{ seat: 1, text: 'a' }, { seat: 2, text: 'b' }], host: 'h' };
+const readings = {
+  true: { lines: [{ open: 18, inner: 9 }, { open: 27, inner: 18 }], host: 36 },
+  false: { lines: [{ open: 18, inner: 0 }, { open: 27, inner: 0 }], host: 0 },
+};
+const scripts = Object.fromEntries(
+  Object.entries(readings).map(([lens, reading]) => [lens, buildScript(twoLines, 10, 4, { reading, afterHammer: 7 })]),
+);
+const staged = { ...ctx, durationOf: (lot, lens = true) => scripts[lens].duration, scriptOf: (lot, lens = true) => scripts[lens] };
+const lit = scripts.true;
+const dark = scripts.false;
+const on = (state, action) => reduce(state, action, staged).state;
+const running = (change = {}) => ({ ...initialState(staged), ...change });
+const atHammer = (change = {}) => running({ t: lit.stopAt, hold: 'hammer', ...change });
+
+test('the clock runs while the viewer wants it and nothing holds it', () => {
+  assert.equal(isMoving(running()), true);
+  assert.equal(isMoving(running({ playing: false })), false);
+  assert.equal(isMoving(running({ hold: 'hammer' })), false);
+  assert.equal(isMoving(running({ playing: false, hold: 'hammer' })), false);
+});
+
+test('a tick that reaches the hammer stops on it, however long the step and whatever the speed', () => {
+  for (const speed of SPEEDS) {
+    for (const dt of [0.001, 0.016, 0.1, 0.25, 5]) {
+      for (const from of [lit.bidStart, lit.hammerAt, lit.stopAt - 0.3, lit.stopAt - 1e-6]) {
+        let state = running({ speed, t: from });
+        for (let i = 0; i < 100_000 && state.hold === null; i += 1) state = on(state, { type: 'tick', dt });
+        assert.equal(state.t, lit.stopAt, `${speed} ${dt} ${from}`);
+        assert.equal(state.hold, 'hammer');
+        assert.equal(state.playing, true, 'the viewer did not press pause');
+        assert.equal(state.lot, 1);
+      }
+    }
+  }
+});
+
+test('held at the hammer, the clock stands, and pause has nothing to pause', () => {
+  const held = atHammer();
+  assert.equal(on(held, { type: 'tick', dt: 0.25 }), held);
+  assert.equal(on(held, { type: 'pause' }), held);
+});
+
+test('play and toggle go on from the hammer at the next new thing, and do not stop there again', () => {
+  for (const type of ['play', 'toggle']) {
+    const state = on(atHammer(), { type });
+    assert.equal(state.hold, null, type);
+    assert.equal(state.playing, true);
+    assert.equal(state.t, lit.resumeAt);
+    const later = on(state, { type: 'tick', dt: 0.25 });
+    assert.equal(later.hold, null);
+    assert.ok(later.t > lit.resumeAt);
+  }
+  assert.equal(on(atHammer({ t: lit.resumeAt + 1 }), { type: 'play' }).t, lit.resumeAt + 1, 'never back in time');
+});
+
+test('with the switch off nothing stops, and switching it off while held goes on', () => {
+  let state = running({ t: lit.stopAt - 0.1, halt: false });
+  state = on(state, { type: 'tick', dt: 0.25 });
+  assert.equal(state.hold, null);
+  assert.ok(state.t > lit.stopAt);
+  const s = running();
+  assert.equal(on(s, { type: 'halt', value: true }), s, 'the same value changes nothing');
+  assert.equal(on(s, { type: 'halt', value: false }).halt, false);
+  assert.deepEqual(on(atHammer(), { type: 'halt', value: false }), { ...atHammer(), halt: false, hold: null, t: lit.resumeAt });
+  const paused = running({ playing: false, t: 3, halt: false });
+  assert.deepEqual(on(paused, { type: 'halt', value: true }), { ...paused, halt: true }, 'switching it on plays nothing');
+});
+
+test('going to another lot, to a moment or elsewhere in the lot drops the hold', () => {
+  const moment = { ...staged, momentOf: () => ({ lot: 1, t: 2 }) };
+  for (const action of [{ type: 'goto', lot: 2 }, { type: 'next' }, { type: 'hash', hash: hash(3) }, { type: 'seek', t: 1 }]) {
+    assert.equal(on(atHammer(), action).hold, null, action.type);
+  }
+  assert.equal(on(atHammer({ lot: 2 }), { type: 'prev' }).hold, null);
+  assert.equal(reduce(atHammer(), { type: 'hash', hash: formatMomentHash('night-1', 1) }, moment).state.hold, null);
+  const past = on(atHammer(), { type: 'seek', t: lit.stopAt + 1 });
+  assert.equal(on(past, { type: 'tick', dt: 0.25 }).hold, null, 'dragging past the hammer is no stop');
+  let again = on(atHammer(), { type: 'seek', t: lit.stopAt - 0.1 });
+  again = on(again, { type: 'tick', dt: 0.25 });
+  assert.equal(again.hold, 'hammer', 'and playing from before it stops there again');
+});
+
+test('the lens keeps the place in the lot, and held at the hammer it stays held there', () => {
+  assert.notEqual(lit.stopAt, dark.stopAt, 'the lines take longer to read with the lens');
+  const held = on(atHammer(), { type: 'lens', value: false });
+  assert.deepEqual(held, { ...atHammer(), lens: false, t: dark.stopAt });
+  assert.deepEqual(on(held, { type: 'lens', value: true }), atHammer());
+  assert.equal(on(held, { type: 'lens', value: false }), held, 'the same value changes nothing');
+  for (const playing of [true, false]) {
+    const s = running({ playing, t: lit.bidStart + 2 });
+    const off = on(s, { type: 'lens', value: false });
+    assert.equal(off.t, sameMoment(lit, dark, s.t), 'the same moment of the bids');
+    assert.equal(off.playing, playing);
+    assert.equal(off.hold, null);
+  }
+});
+
+test('the next line: its start while playing, all of it while paused, the bids after the last', () => {
+  const [first, second] = lit.beats.filter((beat) => beat.kind === 'talk');
+  let state = running({ t: 0.5 });
+  state = on(state, { type: 'line' });
+  assert.equal(state.t, first.start);
+  state = on(state, { type: 'line' });
+  assert.equal(state.t, second.start);
+  state = on(state, { type: 'line' });
+  assert.equal(state.t, lit.bidStart);
+  assert.equal(state.playing, true);
+  assert.equal(on(state, { type: 'line' }), state, 'nothing in the bids');
+
+  let paused = running({ playing: false, t: 0.5 });
+  paused = on(paused, { type: 'line' });
+  assert.equal(paused.t, first.thoughtAt, 'the line and its thought');
+  paused = on(paused, { type: 'line' });
+  assert.equal(paused.t, second.thoughtAt);
+  assert.equal(paused.playing, false);
+  const plain = on(running({ playing: false, lens: false, t: 0.5 }), { type: 'line' });
+  assert.equal(plain.t, dark.beats.find((beat) => beat.kind === 'talk').start, 'no thought: where the line begins');
+
+  const s = running({ t: 0.5 });
+  assert.equal(reduce(s, { type: 'line' }, ctx).state, s, 'a page without the scripts has no lines to step through');
+});
+
+test('the new actions never change a state in place', () => {
+  for (const state of [running(), running({ playing: false }), atHammer()]) {
+    Object.freeze(state);
+    for (const action of [{ type: 'halt', value: false }, { type: 'line' }, { type: 'play' }, { type: 'toggle' }, { type: 'lens', value: false }, { type: 'seek', t: 1 }, { type: 'tick', dt: 0.25 }]) {
+      assert.doesNotThrow(() => on(state, action), action.type);
+    }
+  }
 });

@@ -8,7 +8,8 @@ import { monologueList } from '../ui/monologue.js';
 import { renderVerdict } from '../ui/verdict.js';
 
 /**
- * Mount the picture of a lot under `parent`.
+ * Mount the picture of a lot under `parent`. update(frame) returns the sentence of the frame,
+ * and this picture has none.
  * ctx: {model, bidThoughts}  (bidThoughts is null when the lens is off)
  */
 export function mountSummary(doc, parent, lot, ctx) {
@@ -34,6 +35,7 @@ export function mountSummary(doc, parent, lot, ctx) {
       verdictKey = key;
       renderVerdict(doc, verdictBox, frame.verdict, null, model);
     }
+    return '';
   }
 
   return { root, update, destroy: () => root.remove() };

@@ -40,7 +40,7 @@ function buildEnvelope(doc, seat, model, thought) {
 }
 
 /**
- * Mount the envelopes of a lot under `parent`.
+ * Mount the envelopes of a lot under `parent`. update(frame) returns the sentence under them.
  * ctx: {model, reduceMotion, bidThoughts}  (bidThoughts is null when the lens is off)
  */
 export function mountEnvelopes(doc, parent, lot, ctx) {
@@ -89,16 +89,21 @@ export function mountEnvelopes(doc, parent, lot, ctx) {
       setText(item.pay, e.pays !== null && e.pays > 0 ? STR.bids.pays(e.pays) : '');
       if (item.mono !== null) toggle(item.mono, 'is-pending', e.state === 'sealed');
     }
+    // Nothing is opening in the short pause after an envelope. The sentence of the last one stays
+    // until the hammer falls, so that the line under the envelopes does not go empty.
+    const opened = frame.phase === 'opening' ? frame.envelopes.filter((e) => e.state === 'open').at(-1) : undefined;
+    const spoken = frame.focus ?? opened?.seat ?? null;
     let text = '';
     if (seats.length === 0 && frame.phase !== 'intro') text = STR.bids.nobody;
     else if (frame.phase === 'intro') text = STR.bids.intro;
-    else if (frame.focus !== null) text = STR.bids.opening(frame.focus, `「${model.codename(frame.focus)}」`);
+    else if (spoken !== null) text = STR.bids.opening(spoken, `「${model.codename(spoken)}」`);
     setText(caption, text);
     const key = (frame.verdict === null ? 0 : 1) + (frame.reveal === null ? 0 : 2);
     if (key !== verdictKey) {
       verdictKey = key;
       renderVerdict(doc, verdictBox, frame.verdict, frame.reveal, model);
     }
+    return text;
   }
 
   return { root, update, destroy: () => root.remove() };

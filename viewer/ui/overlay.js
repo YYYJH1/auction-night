@@ -1,6 +1,8 @@
 // The overlay of one lot: the reference numbers next to the result, and the glossary.
 //
-// It appears with the hammer. What it shows comes from lib/overlay.js, which has already left
+// It appears with the hammer. With ctx.lazy its numbers are not even built into the page before
+// that: on the lot of the question (lib/guess.js) nothing may say how it ends until then.
+// What it shows comes from lib/overlay.js, which has already left
 // out whatever the reader may not see: without the hole-card lens only the expected revenue
 // (and, once the box is open, the price minus the true value of a blind box) get through. The
 // per-seat table and the highest-value flag need the lens, because they depend on private
@@ -27,7 +29,8 @@ function curseNote(gap) {
 
 /**
  * Mount the overlay of a lot as a section under `parent`, or return null when the replay has
- * nothing to show for the lot. ctx: {model, lens, ui}; ui.glossary is {open, focus}.
+ * nothing to show for the lot. ctx: {model, lens, ui, lazy}; ui.glossary is {open, focus}, and
+ * `lazy` puts the numbers in at the first frame with a verdict.
  * update(frame) shows the overlay from the hammer on, and the blind box line once it is open.
  */
 export function mountOverlay(doc, parent, lot, ctx) {
@@ -169,21 +172,31 @@ export function mountOverlay(doc, parent, lot, ctx) {
     );
   }
 
+  const header = h(doc, 'header', { class: 'overlay-head' }, h(doc, 'h3', { class: 'section-title' }, STR.overlay.title), toggleButton);
+  const caveat = h(doc, 'p', { class: 'overlay-note' }, STR.overlay.note);
+  const numbers = [
+    facts.length > 0 ? h(doc, 'div', { class: 'ov-facts' }, facts) : null,
+    table,
+    data.held ? h(doc, 'p', { class: 'ov-hint' }, STR.overlay.hidden) : null,
+  ].filter(Boolean);
+  let filled = ctx.lazy !== true;
   const root = h(
     doc,
     'section',
     { class: `overlay is-pending${data.lens ? ' is-lens' : ''}`, 'aria-label': STR.overlay.title },
-    h(doc, 'header', { class: 'overlay-head' }, h(doc, 'h3', { class: 'section-title' }, STR.overlay.title), toggleButton),
-    h(doc, 'p', { class: 'overlay-note' }, STR.overlay.note),
-    facts.length > 0 ? h(doc, 'div', { class: 'ov-facts' }, facts) : null,
-    table,
-    data.held ? h(doc, 'p', { class: 'ov-hint' }, STR.overlay.hidden) : null,
+    header,
+    caveat,
+    filled ? numbers : null,
     panel,
   );
   parent.appendChild(root);
   sync(false);
 
   function update(frame) {
+    if (!filled && frame.verdict !== null) {
+      filled = true;
+      root.replaceChildren(header, caveat, ...numbers, panel);
+    }
     toggle(root, 'is-pending', frame.verdict === null);
     if (curse !== null) toggle(curse, 'is-pending', frame.reveal === null);
   }

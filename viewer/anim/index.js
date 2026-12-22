@@ -1,8 +1,11 @@
-// Which animation plays which format. Each entry offers the same four things:
+// Which animation plays which format. Each entry offers the same five things:
 //   duration(lot)            length in seconds at normal speed
 //   hammerAt(lot)            seconds into the animation at which the hammer falls
+//   afterHammer(lot)         seconds into the animation at which the next new thing shows after
+//                            the hammer: the box that opens, else the end of the animation
 //   frameAt(lot, t, ctx)     the picture at time t, a plain object (pure)
-//   mount(doc, parent, lot, ctx)   build the DOM once, then view.update(frame)
+//   mount(doc, parent, lot, ctx)   build the DOM once, then view.update(frame), which returns
+//                            the sentence it wrote under the picture
 // The sealed formats share the envelopes, English has its price bar and Dutch its clock. A
 // format this viewer does not know gets the plain list of what happened.
 
@@ -20,6 +23,10 @@ const ENVELOPES = Object.freeze({
   id: 'envelopes',
   duration: envelopes.duration,
   hammerAt: envelopes.hammerAt,
+  afterHammer: (lot) => {
+    const plan = envelopes.layout(lot);
+    return plan.blind ? plan.revealAt : plan.total;
+  },
   frameAt: envelopes.frameAt,
   mount: mountEnvelopes,
 });
@@ -28,6 +35,7 @@ const ENGLISH = Object.freeze({
   id: 'english',
   duration: english.duration,
   hammerAt: english.hammerAt,
+  afterHammer: english.duration,
   frameAt: english.frameAt,
   mount: mountEnglish,
 });
@@ -36,6 +44,7 @@ const DUTCH = Object.freeze({
   id: 'dutch',
   duration: dutch.duration,
   hammerAt: dutch.hammerAt,
+  afterHammer: dutch.duration,
   frameAt: dutch.frameAt,
   mount: mountDutch,
 });
@@ -44,6 +53,7 @@ const SUMMARY = Object.freeze({
   id: 'summary',
   duration: summary.duration,
   hammerAt: summary.hammerAt,
+  afterHammer: summary.duration,
   frameAt: summary.frameAt,
   mount: mountSummary,
 });

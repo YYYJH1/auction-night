@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { clock } from '../../viewer/lib/format.js';
+import { sameMoment } from '../../viewer/lib/script.js';
 import { STR } from '../../viewer/lib/strings.js';
+import { createStage } from '../../viewer/ui/stage.js';
 import { harnessIds, launch, pageIds, withPage } from './app_harness.js';
-import { CLOCKS, fixture, loadFixture, PAYLOADS, poison, SEALED } from './helpers.js';
-import { attributeValues, tagNames } from './fake_dom.js';
+import { CLOCKS, fixture, loadFixture, modelOf, PAYLOADS, poison, SEALED } from './helpers.js';
+import { attributeValues, FakeDocument, tagNames } from './fake_dom.js';
 
 const NIGHT = 'fixture-sealed-0001';
 const lotHash = (n, night = NIGHT) => `#/n/${night}/lot/${n}`;
@@ -169,7 +172,7 @@ test('a lot plays through into the next, replacing the history entry rather than
   withPage(loaded(), async (page) => {
     page.clickSpeed(4);
     const entries = page.entries.length;
-    page.run(40);
+    page.watch(40);
     assert.ok(Number(page.currentLot()) >= 2);
     assert.equal(page.entries.length, entries, 'no new entries');
     assert.deepEqual(page.calls.push, []);
@@ -180,7 +183,7 @@ test('a lot plays through into the next, replacing the history entry rather than
 test('the night ends on the last lot, stopped and complete', () =>
   withPage(loaded(), async (page) => {
     page.clickSpeed(4);
-    page.run(120);
+    page.watch(120);
     assert.equal(page.currentLot(), '4');
     assert.equal(page.pendingFrames, 0, 'the loop stops by itself');
     assert.equal(page.el('btn-play').getAttribute('aria-pressed'), 'false');
@@ -222,7 +225,7 @@ test('a faster speed gets through the lot sooner', async () => {
       page.clickSpeed(speed);
       let frames = 0;
       while (page.currentLot() === '1' && frames < 5000) {
-        page.frame(16);
+        page.watch(0.25); // one frame, going on from the stop at the hammer
         frames += 1;
       }
       seconds.push(frames);
@@ -342,16 +345,30 @@ test('the lens is on when a night opens', () =>
     assert.ok(page.text('stage').includes('选手当时没看到'));
   }));
 
-test('switching the lens keeps the lot and the time', () =>
+test('switching the lens keeps the lot, and the place in it', () =>
   withPage(loaded(), async (page) => {
+    const doc = new FakeDocument();
+    const paced = createStage(doc, doc.createElement('main'), modelOf(SEALED));
+    const on = paced.scriptOf(2, true);
+    const off = paced.scriptOf(2, false);
+    const beatAt = (script, t) => script.beats.findIndex((beat) => t < beat.end);
+    const label = (t, script) => `${clock(t)} / ${clock(script.duration)}`;
+    const line = () => page.el('lot-stage').querySelector('.now .now-item.is-current .now-line').textContent;
     page.click('btn-next');
     page.click('btn-play');
     page.el('scrub').value = '300';
     page.el('scrub').dispatch('input');
-    const before = labelOf(page);
+    const at = 0.3 * on.duration;
+    assert.equal(labelOf(page), label(at, on));
+    const said = line();
     page.click('lens');
     assert.equal(page.currentLot(), '2');
-    assert.equal(labelOf(page), before);
+    const moved = sameMoment(on, off, at);
+    assert.equal(beatAt(off, moved), beatAt(on, at), 'the same line of the talk');
+    assert.equal(labelOf(page), label(moved, off), 'with less to read, the clock is elsewhere');
+    assert.equal(line(), said);
+    page.click('lens');
+    assert.equal(labelOf(page), label(at, on), 'and back again');
   }));
 
 // ----------------------------------------------------------------------------- the picker
@@ -430,12 +447,13 @@ test('both clocks play from the first beat to the last, one lot into the next, w
   withPage({}, async (page) => {
     await page.chooseFile(file(clocksText));
     page.clickSpeed(4);
-    page.run(120);
+    page.watch(120);
     assert.equal(page.currentLot(), '2');
     assert.equal(page.pendingFrames, 0, 'the clock stops by itself at the end of the night');
     assert.equal(page.maxPending, 1);
     assert.ok(page.el('stage').querySelector('.dut-cell.is-stop'), 'the Dutch clock rests on its sale');
-    assert.equal(page.el('stage').querySelectorAll('.verdict-body').length, 1);
+    assert.equal(page.el('stage').querySelectorAll('.bids .verdict-body').length, 1);
+    assert.equal(page.el('stage').querySelectorAll('.now .verdict-body').length, 1, 'and the panel says the same');
   }));
 
 test('the winner exit price shows on the bar with the lens and disappears when the lens is switched off', () =>
@@ -528,7 +546,7 @@ test('a night of twelve lots lists twelve and plays them in order to the last', 
     page.navigate(lotHash(10));
     page.click('btn-play');
     page.click('btn-play');
-    page.run(300);
+    page.watch(300);
     assert.equal(page.currentLot(), '12');
     assert.equal(page.pendingFrames, 0, 'the night is over and the clock has stopped');
   }));

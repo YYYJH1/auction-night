@@ -6,10 +6,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
+import { clock } from '../../viewer/lib/format.js';
+import { momentStart } from '../../viewer/lib/highlights.js';
 import { STR } from '../../viewer/lib/strings.js';
+import { createStage } from '../../viewer/ui/stage.js';
 import { launch, STAGE_PARTS, withPage } from './app_harness.js';
-import { attributeValues, serialize, tagNames } from './fake_dom.js';
-import { CLOCKS, fixture, loadFixture, PAYLOADS, poison, SEALED, twelveLotReplay, VIEWER } from './helpers.js';
+import { attributeValues, FakeDocument, serialize, tagNames } from './fake_dom.js';
+import { CLOCKS, fixture, loadFixture, modelOf, PAYLOADS, poison, SEALED, twelveLotReplay, VIEWER } from './helpers.js';
 
 const NIGHT = 'fixture-sealed-0001';
 const lotHash = (n) => `#/n/${NIGHT}/lot/${n}`;
@@ -29,6 +32,16 @@ const awards = (page) => page.el('page').querySelectorAll('.award');
 const lights = (page) => page.el('page').querySelectorAll('.light');
 const kicker = (page) => page.el('recap-bar').querySelector('.recap-kicker')?.textContent ?? null;
 const links = (page) => Object.fromEntries(page.el('views').children.map((a) => [a.getAttribute('data-view'), a]));
+
+// The scripts the page plays the sealed night by with the lens on, to say where a moment is.
+const sealed = modelOf(SEALED);
+const paced = createStage(new FakeDocument(), new FakeDocument().createElement('main'), sealed);
+
+/** The second of its lot at which the highlight with that id begins. */
+function startOf(id) {
+  const light = sealed.highlights.find((h) => h.id === id);
+  return momentStart(sealed.lot(light.lot), paced.scriptOf(light.lot), light);
+}
 
 /** Play the recap through at the top speed and note the lots in the order they were on show. */
 function playRecap(page, limit = 200) {
@@ -194,7 +207,7 @@ test('the highlights are folded until the night has been watched, or the reader 
 test('watching the night to its last lot unfolds the highlights by itself', () =>
   withPage(loaded(), async (page) => {
     page.clickSpeed(4);
-    page.run(120);
+    page.watch(120);
     assert.equal(page.currentLot(), '4');
     assert.equal(page.pendingFrames, 0);
     page.navigate(pageHash('highlights'));
@@ -240,21 +253,24 @@ test('the address of a highlight opens its lot at the moment where it begins, an
   withPage(loaded(), async (page) => {
     page.navigate(momentHash(7));
     assert.equal(page.currentLot(), '4');
-    assert.equal(timeOf(page), '0:14', 'the bid animation of lot 4 begins 14.45 seconds into the lot');
-    assert.equal(lengthOf(page), '0:32');
+    assert.equal(startOf(7), paced.scriptOf(4).bidStart, 'moment 7 begins with the bids of lot 4');
+    assert.equal(timeOf(page), clock(startOf(7)));
+    assert.equal(lengthOf(page), clock(paced.scriptOf(4).duration));
     assert.equal(page.el('btn-play').getAttribute('aria-pressed'), 'true');
     assert.equal(page.pendingFrames, 1);
     assert.equal(page.hash, momentHash(7), 'the address stays as it was asked for');
     assert.equal(page.el('lot-stage').hidden, false);
     page.run(1);
-    assert.ok(seconds(page.text('time')) >= 14);
+    assert.ok(seconds(page.text('time')) >= seconds(clock(startOf(7))));
   }));
 
 test('a moment that opens in the talk begins at a line, one that opens with the lot at the start', () =>
   withPage(loaded(), async (page) => {
     page.navigate(momentHash(2));
     assert.equal(page.currentLot(), '1');
-    assert.equal(timeOf(page), '0:03', 'the second line of lot 1: seat 2 speaks after seat 1');
+    const second = paced.scriptOf(1).beats.filter((beat) => beat.kind === 'talk')[1];
+    assert.equal(startOf(2), second.start, 'the second line of lot 1: seat 2 speaks after seat 1');
+    assert.equal(timeOf(page), clock(second.start));
     page.navigate(momentHash(3));
     assert.equal(page.currentLot(), '2');
     assert.equal(timeOf(page), '0:00', 'a highlight of the whole lot begins at its start');
@@ -265,10 +281,10 @@ test('a moment in the lot on show seeks inside it, and an unknown moment does no
     page.navigate(lotHash(4));
     page.navigate(momentHash(7));
     assert.equal(page.currentLot(), '4');
-    assert.equal(timeOf(page), '0:14');
+    assert.equal(timeOf(page), clock(startOf(7)));
     page.navigate(momentHash(99));
     assert.equal(page.currentLot(), '4');
-    assert.equal(timeOf(page), '0:14', 'nothing moved');
+    assert.equal(timeOf(page), clock(startOf(7)), 'nothing moved');
     assert.equal(page.hash, momentHash(99), 'the address is what the browser says; the page does not rewrite it');
   }));
 
@@ -283,7 +299,7 @@ test('a moment link opened from the highlights page plays even after a pause', (
     assert.equal(page.currentLot(), '4');
     assert.equal(page.el('btn-play').getAttribute('aria-pressed'), 'true');
     assert.equal(page.pendingFrames, 1);
-    assert.equal(timeOf(page), '0:14');
+    assert.equal(timeOf(page), clock(startOf(7)));
   }));
 
 test('playing on from a moment into the next lot writes the address of that lot, not a new entry', () =>
@@ -291,7 +307,8 @@ test('playing on from a moment into the next lot writes the address of that lot,
     page.navigate(momentHash(1));
     const entries = page.entries.length;
     page.clickSpeed(4);
-    page.run(7);
+    // What is left of lot 1 at four times the speed, and a second more.
+    page.watch((paced.scriptOf(1).duration - startOf(1)) / 4 + 1);
     assert.equal(page.currentLot(), '2');
     assert.equal(page.hash, lotHash(2));
     assert.equal(page.entries.length, entries);
@@ -300,7 +317,7 @@ test('playing on from a moment into the next lot writes the address of that lot,
 test('a link to a moment opens the night there, and a moment that does not exist falls back to lot 1', async () => {
   await withPage(loaded({ hash: momentHash(7) }), async (page) => {
     assert.equal(page.currentLot(), '4');
-    assert.equal(timeOf(page), '0:14');
+    assert.equal(timeOf(page), clock(startOf(7)));
     assert.equal(page.hash, momentHash(7));
     assert.deepEqual(page.calls.push, []);
   });
@@ -580,7 +597,7 @@ const ALLOWED_TAGS = new Set([
   'main', 'header', 'div', 'p', 'h2', 'h3', 'section', 'article', 'span', 'strong', 'small', 'ol', 'ul', 'li', 'a', 'button',
   'table', 'caption', 'thead', 'tbody', 'tr', 'th', 'td', 'dl', 'dt', 'dd', 'nav',
 ]);
-const SAFE_ATTRIBUTES = /^(?:class|id|role|type|hidden|tabindex|scope|title|href|data-[a-z-]+|aria-[a-z]+)$/;
+const SAFE_ATTRIBUTES = /^(?:class|id|role|type|hidden|disabled|tabindex|scope|title|href|data-[a-z-]+|aria-[a-z]+)$/;
 
 for (const [name, payload] of Object.entries(PAYLOADS)) {
   test(`hostile text "${name}" is inert in every part of the page`, () =>

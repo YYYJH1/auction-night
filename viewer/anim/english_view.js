@@ -24,7 +24,7 @@ function place(el, fraction, row = null) {
 }
 
 /**
- * Mount the price bar of a lot under `parent`.
+ * Mount the price bar of a lot under `parent`. update(frame) returns the sentence of the frame.
  * ctx: {model, lens, reduceMotion, bidThoughts}  (bidThoughts is null when the lens is off)
  */
 export function mountEnglish(doc, parent, lot, ctx) {
@@ -159,10 +159,9 @@ export function mountEnglish(doc, parent, lot, ctx) {
       if (nobodyIn) text = STR.english.nobody;
       else if (frame.verdict.unsold) text = STR.bids.unsold;
       else text = STR.bids.sold(frame.verdict.winner, quoted(frame.verdict.winner), frame.verdict.price);
-    } else if (frame.phase === 'intro') text = nobodyIn ? '' : STR.english.intro(plan.start);
-    else if (frame.last !== null) {
+    } else if (frame.last !== null) {
       text = STR.english.left(frame.last.seat, quoted(frame.last.seat), frame.last.price, frame.last.remaining);
-    }
+    } else if (!nobodyIn) text = STR.english.intro(plan.start); // until the first seat leaves
     setText(live, text);
 
     const key = frame.verdict === null ? 0 : 1;
@@ -170,6 +169,7 @@ export function mountEnglish(doc, parent, lot, ctx) {
       verdictKey = key;
       renderVerdict(doc, verdictBox, frame.verdict, null, model);
     }
+    return text;
   }
 
   return { root, update, destroy: () => root.remove() };

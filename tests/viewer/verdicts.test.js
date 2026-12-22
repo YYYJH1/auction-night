@@ -10,7 +10,7 @@ import test from 'node:test';
 import { intText, percentFromMilli } from '../../viewer/lib/format.js';
 import { indexReplay } from '../../viewer/lib/replay.js';
 import { STR } from '../../viewer/lib/strings.js';
-import { findingsFor, KINDS, sidesOf } from '../../viewer/lib/verdicts.js';
+import { findingsFor, KINDS, pledgeBrokenOn, sidesOf } from '../../viewer/lib/verdicts.js';
 import { mountAwards } from '../../viewer/ui/awards.js';
 import { mountVerdicts } from '../../viewer/ui/verdicts.js';
 import { attributeValues, FakeDocument, serialize, tagNames } from './fake_dom.js';
@@ -90,6 +90,13 @@ test('the real night with the lens: twelve broken pledges and a red card with th
   assert.deepEqual(sidesOf(red), ['第 5、6、7、9 件两侧都成立，至少两件，所以是红牌。']);
   assert.equal(red.detail, fixture(MOCK).verdicts.at(-1).detail);
   assert.ok(red.detail.includes('阈值 265') && red.detail.includes('千分之档位'), 'the engine writes the same unit as the list');
+});
+
+test('a broken pledge tells how its lot went; a collusion finding, or a lot without one, tells nothing', () => {
+  for (const lotNo of mock.lotNos) assert.equal(pledgeBrokenOn(mock, lotNo), true, `lot ${lotNo}`);
+  const without = withVerdicts([redCard(), suspicion()]);
+  for (const lotNo of without.lotNos) assert.equal(pledgeBrokenOn(without, lotNo), false, `lot ${lotNo}`);
+  for (const nothing of [13, null, undefined]) assert.equal(pledgeBrokenOn(mock, nothing), false);
 });
 
 test('the numbers on the page are the numbers of the file, not new ones', () => {
