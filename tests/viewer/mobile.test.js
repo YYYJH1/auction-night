@@ -100,6 +100,48 @@ test('long text breaks instead of widening the page', () => {
   assert.match(css, /\.layout\s*\{[^}]*grid-template-columns:\s*264px minmax\(0, 1fr\)/, 'the wide layout lets the stage shrink');
 });
 
+test('the envelopes are a grid laid out by the width of their panel: one row, or two of smaller ones', () => {
+  const body = (source, selector) => rules(source).filter((rule) => rule.selectors.includes(selector)).map((rule) => rule.body).join('');
+  const at = css.indexOf('@container bids (max-width: 700px) {');
+  assert.ok(at > 0);
+  const narrow = block(css, css.indexOf('{', at));
+  const wide = css.slice(0, at) + css.slice(at + narrow.length);
+  assert.match(body(wide, '.bids'), /container:\s*bids \/ inline-size;/);
+  assert.match(body(wide, '.env-row'), /display:\s*grid;/);
+  assert.match(body(wide, '.env-row'), /grid-template-columns:\s*repeat\(var\(--env-wide\), minmax\(0, 132px\)\);/);
+  assert.match(body(wide, '.env-row'), /gap:\s*6px 14px;/);
+  assert.match(body(narrow, '.env-row'), /grid-template-columns:\s*repeat\(var\(--env-narrow\), minmax\(0, 132px\)\);/);
+  assert.match(body(narrow, '.env-row'), /justify-content:\s*center;/);
+  assert.match(body(narrow, '.env-row'), /gap:\s*6px 8px;/);
+  // The height, the flap and the rise of the slip are variables of the row, all smaller in two rows.
+  for (const name of ['--env-h', '--env-flap', '--env-rise']) {
+    const size = (source) => Number(body(source, '.env-row').match(new RegExp(`${name}:\\s*(\\d+)px;`))?.[1]);
+    assert.ok(size(narrow) < size(wide), `${name}: ${size(narrow)} against ${size(wide)}`);
+    assert.ok(css.includes(`var(${name})`), `${name} is used`);
+  }
+  // An envelope takes the width of its cell, on a phone too.
+  for (const selector of ['.env', '.env-paper']) assert.ok(!/(?<![\w-])width:/.test(body(css, selector)), selector);
+  assert.ok(!/\.env/.test(media('(max-width: 430px)')));
+});
+
+test('the button of a seat card says whether it is open by the very rules of the button of the glossary', () => {
+  const marks = rules(css).filter((rule) => rule.selectors.some((s) => /^\.(?:gloss-toggle|hole-more)\S*(?:::after|\[aria-expanded)/.test(s)));
+  assert.equal(marks.length, 3, 'the arrow, the colour of an open button and the arrow of an open one');
+  for (const rule of marks) {
+    const states = (name) => rule.selectors.filter((s) => s.startsWith(name)).map((s) => s.slice(name.length));
+    assert.deepEqual(states('.hole-more'), states('.gloss-toggle'), rule.selectors.join(', '));
+    assert.equal(states('.gloss-toggle').length, 1, rule.selectors.join(', '));
+  }
+});
+
+test('the button of a seat card stands beside its numbers where there is room, and what it opens has the whole width', () => {
+  const body = (selector) => rules(css).filter((rule) => rule.selectors.includes(selector)).map((rule) => rule.body).join('');
+  assert.match(body('.thought.hole'), /display:\s*flex;/);
+  assert.match(body('.thought.hole'), /flex-wrap:\s*wrap;/);
+  assert.match(body('.hole-rest'), /flex-basis:\s*100%;/);
+  assert.ok(!/display:/.test(body('.hole-rest')), 'a closed card stays closed: nothing overrides its hidden attribute');
+});
+
 // ---------------------------------------------------------------------- touch targets
 
 const touchRules = rules(media(TOUCH));

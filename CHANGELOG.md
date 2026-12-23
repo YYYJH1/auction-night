@@ -17,7 +17,10 @@ All notable changes to this project are listed here. The format follows [Keep a 
 ### Changed
 
 - With the hole-card lens on, what a player wrote to itself about a lot, and the prices of the seats in a Dutch auction, appear in the replay page once the hammer has fallen. The panel then shows the private thoughts one seat at a time, starting with the winner, or with the highest bidder that wrote any when the winner wrote none.
-- When an envelope opens, the panel shows the bid next to what that seat had said, and marks a bid that breaks a pledge the seat made on that lot. With the lens on it also says when the bid was all the money the seat had left, and after the hammer what the lot was worth to the winner, what it paid and whether it gained or lost, and how the mission of a shill or a collector went when the lot settled it.
+- When an envelope opens on its own, the panel shows the bid next to what that seat had said, and marks a bid that breaks a pledge the seat made on that lot. With the lens on it also says when the bid was all the money the seat had left, and after the hammer what the lot was worth to the winner, what it paid and whether it gained or lost, and how the mission of a shill or a collector went when the lot settled it.
+- When the lots are played one by one and several seats bid 0, their envelopes open together, and the others still open one by one from the lowest bid to the highest. On a wide screen the envelopes of a lot stand in one row.
+- With the hole-card lens on, a seat card first says what the lot is worth to the seat and how much of its budget is left. A button unfolds the mission and the plan, and on the first lot the opening monologue too.
+- With the stop at the hammer turned off, the replay goes on as soon as the result has been shown.
 - When the host speaks of the excess return (超额收益) or the regret (后悔值) of a seat, a line under it says what the word means.
 - A private thought that the recording cut at 100 characters ends in an ellipsis. The link of a highlight about a failed mind reading lands on the hammer.
 

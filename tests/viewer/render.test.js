@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { TIMING } from '../../viewer/anim/envelopes.js';
-import { lensFor } from '../../viewer/lib/lens.js';
+import { mountEnvelopes } from '../../viewer/anim/envelopes_view.js';
+import { cardsLine, lensFor, wholeThought } from '../../viewer/lib/lens.js';
 import { indexReplay } from '../../viewer/lib/replay.js';
 import { formatHash } from '../../viewer/lib/route.js';
 import { buildScript } from '../../viewer/lib/script.js';
@@ -118,12 +119,10 @@ test('lens on: every seat has a thought bubble with value, budget, mission and p
   const holes = all(root, '.thought.hole');
   assert.equal(holes.length, 6);
   const first = text(holes[0]);
-  for (const part of ['估值 37', '预算 342，此时还剩 342', '任务（收藏家）：拍到 1 件「海洋」标签的拍品', '计划 ☆☆☆，最多花 0', '打算表现成：低调的海洋爱好者', '开场独白：海洋货在第四件']) {
+  for (const part of ['估值 37 · 还剩 342', '开场预算 342', '任务（收藏家）：拍到 1 件「海洋」标签的拍品', '计划 ☆☆☆，最多花 0', '打算表现成：低调的海洋爱好者', '开场独白：海洋货在第四件']) {
     assert.ok(first.includes(part), part);
   }
-  const bot = text(holes[4]);
-  assert.ok(bot.includes('估值 62') && bot.includes('预算 220'));
-  assert.ok(!bot.includes('任务') && !bot.includes('计划'), 'a bot has neither');
+  assert.equal(text(holes[4]), '估值 62 · 还剩 220', 'a bot has no mission and no plan, and nothing to open');
 });
 
 test('lens on: in a night whose plans split the budget, the plan says what the seat kept for the lot', () => {
@@ -139,7 +138,138 @@ test('lens on: in a night whose plans split the budget, the plan says what the s
 test('lens on: a blind box shows the appraisal', () => {
   const { root, stage } = build(sealed);
   stage.render(4, true);
-  assert.ok(text(all(root, '.thought.hole')[2]).includes('鉴定价 204'));
+  assert.equal(text(all(root, '.thought.hole .hole-cards')[2]), '鉴定价 204 · 还剩 250');
+});
+
+// ------------------------------------------------------------------------ the seat cards
+
+const cardOf = (root, seat) => one(root, `.seat[data-seat="${seat}"]`);
+const moreOf = (root, seat) => one(cardOf(root, seat), '.hole-more');
+const restOf = (root, seat) => one(cardOf(root, seat), '.hole-rest');
+const isOpen = (root, seat) => !restOf(root, seat).hasAttribute('hidden');
+const openSeats = (root) => [1, 2, 3, 4].filter((seat) => isOpen(root, seat));
+const press = (button) => button.dispatch('click');
+
+test('by default a seat card shows one line of numbers, and a button for the rest', () => {
+  const { root, stage } = build(sealed);
+  stage.render(1, true);
+  for (const seat of [1, 2, 3, 4]) {
+    const bubble = one(cardOf(root, seat), '.thought.hole');
+    assert.deepEqual(bubble.children.map((el) => el.className), ['th-line hole-cards', 'btn hole-more', 'hole-rest']);
+    const button = moreOf(root, seat);
+    assert.equal(button.localName, 'button');
+    assert.equal(button.getAttribute('type'), 'button');
+    assert.equal(button.getAttribute('aria-expanded'), 'false');
+    assert.equal(button.getAttribute('aria-controls'), restOf(root, seat).getAttribute('id'));
+    assert.equal(text(button), STR.lens.more);
+    assert.equal(isOpen(root, seat), false, `seat ${seat}`);
+  }
+  assert.equal(new Set(all(root, '.hole-rest').map((el) => el.getAttribute('id'))).size, 4);
+  assert.deepEqual(all(root, '.hole-cards').map(text), [1, 2, 3, 4, 5, 6].map((seat) => cardsLine(lensFor(sealed, seat, 1))));
+});
+
+test('a rule bot, which has no mission, plan or opening monologue, has no button', () => {
+  const { root, stage } = build(sealed);
+  for (const lotNo of sealed.lotNos) {
+    stage.render(lotNo, true);
+    for (const seat of [5, 6]) {
+      const bubble = one(cardOf(root, seat), '.thought.hole');
+      assert.deepEqual(bubble.children.map((el) => el.className), ['th-line hole-cards'], `lot ${lotNo} seat ${seat}`);
+    }
+  }
+});
+
+test('the button opens what the seat knew, in order, and closes it again', () => {
+  const { root, stage } = build(sealed);
+  stage.render(1, true);
+  const button = moreOf(root, 1);
+  press(button);
+  assert.equal(button.getAttribute('aria-expanded'), 'true');
+  assert.equal(isOpen(root, 1), true);
+  const mono = `\u{1F4AD} ${STR.lens.phases.plan}：${wholeThought(sealed.planThought(1).text)}`;
+  assert.deepEqual(restOf(root, 1).children.map((el) => [el.className, text(el)]), [
+    ['th-line th-budget', '开场预算 342'],
+    ['th-line th-mission', '任务（收藏家）：拍到 1 件「海洋」标签的拍品'],
+    ['th-line th-plan', '计划 ☆☆☆，最多花 0'],
+    ['th-line th-persona', '打算表现成：低调的海洋爱好者，对别的都不感兴趣'],
+    ['th-line th-mono', mono],
+  ]);
+  press(button);
+  assert.equal(button.getAttribute('aria-expanded'), 'false');
+  assert.equal(isOpen(root, 1), false);
+});
+
+test('a card without a mission offers the plan, and says what there is in the same order', () => {
+  const raw = fixture(SEALED);
+  raw.reveal.missions = [];
+  const { root, stage } = build(indexReplay(raw));
+  stage.render(4, true);
+  assert.equal(text(moreOf(root, 1)), STR.lens.morePlan);
+  press(moreOf(root, 1));
+  assert.deepEqual(restOf(root, 1).children.map((el) => el.className), ['th-line th-budget', 'th-line th-plan', 'th-line th-persona']);
+});
+
+test('each card opens on its own, and stays open on the next lot and across the lens', () => {
+  const { root, stage } = build(sealed);
+  stage.render(1, true);
+  press(moreOf(root, 2));
+  press(moreOf(root, 4));
+  assert.deepEqual(openSeats(root), [2, 4]);
+  stage.render(2, true);
+  assert.deepEqual(openSeats(root), [2, 4], 'on another lot');
+  assert.equal(moreOf(root, 2).getAttribute('aria-expanded'), 'true');
+  assert.equal(moreOf(root, 1).getAttribute('aria-expanded'), 'false');
+  stage.render(2, false);
+  assert.equal(all(root, '.thought').length, 0, 'no card at all with the lens off');
+  assert.equal(all(root, '.hole-more').length, 0);
+  stage.render(2, true);
+  assert.deepEqual(openSeats(root), [2, 4], 'the lens does not forget');
+  press(moreOf(root, 2));
+  stage.render(3, true);
+  assert.deepEqual(openSeats(root), [4], 'a card closed stays closed');
+  const fresh = build(sealed);
+  fresh.stage.render(1, true);
+  assert.deepEqual(openSeats(fresh.root), [], 'another page starts with all of them closed');
+});
+
+test('a seat of whom the replay records nothing says so', () => {
+  const raw = fixture(SEALED);
+  delete raw.reveal.values['5'];
+  delete raw.reveal.budgets['5'];
+  const { root, stage } = build(indexReplay(raw));
+  stage.render(1, true);
+  assert.equal(text(one(cardOf(root, 5), '.thought.hole')), STR.lens.noCard);
+});
+
+test('the words a player wrote stay words inside an opened card', () => {
+  for (const [name, payload] of Object.entries(PAYLOADS)) {
+    const model = indexReplay(poison(fixture(SEALED), payload));
+    const { root, stage } = build(model);
+    stage.render(1, true);
+    const buttons = all(root, '.hole-more');
+    assert.equal(buttons.length, 4, name);
+    for (const button of buttons) press(button);
+    assertInert(root, `${name} with the cards open`);
+    assert.equal(text(one(cardOf(root, 1), '.th-persona')), STR.lens.persona(model.plan(1).persona), name);
+    assert.equal(text(one(cardOf(root, 1), '.th-mono')), `\u{1F4AD} ${STR.lens.phases.plan}：${wholeThought(model.planThought(1).text)}`, name);
+  }
+});
+
+test('the envelope row is told its columns, in one row and in two, for one to eight envelopes', () => {
+  const narrow = { 1: 1, 2: 2, 3: 3, 4: 4, 5: 3, 6: 3, 7: 4, 8: 4 };
+  for (const [n, half] of Object.entries(narrow)) {
+    const seats = Array.from({ length: Number(n) }, (_, i) => i + 1);
+    const bids = Object.fromEntries(seats.map((seat) => [seat, seat]));
+    const hammer = { bids, winner: seats.length, price: 1, payments: {}, unsold: false, tie_broken: false, tied: [], newly_out: [] };
+    const lot = { lot: 1, format: 'sealed_first', active: seats, actions: [], hammer };
+    const doc = new FakeDocument();
+    const parent = doc.createElement('div');
+    mountEnvelopes(doc, parent, lot, { model: { codename: (seat) => `n${seat}` }, lens: true, reduceMotion: false });
+    const row = one(parent, '.env-row');
+    assert.equal(all(row, '.env').length, Number(n));
+    assert.equal(row.style.getPropertyValue('--env-wide'), n, `${n} envelopes`);
+    assert.equal(row.style.getPropertyValue('--env-narrow'), String(half), `${n} envelopes`);
+  }
 });
 
 test('lens on: monologues hang under the lines they belong to, those of the bids too, once the hammer has fallen', () => {
@@ -167,12 +297,14 @@ test('lens off: no thought bubble, no private number, no monologue, no host line
     const shown = text(root);
     for (const thought of sealed.reveal.thoughts) assert.ok(!shown.includes(thought.text), thought.text);
     for (const plan of sealed.reveal.plans) assert.ok(!shown.includes(plan.persona), plan.persona);
-    for (const word of ['独白', '读心', '此时还剩', '最多花', '想出', '弃权', '超时']) assert.ok(!shown.includes(word), word);
+    for (const word of ['独白', '读心', '开场预算', '最多花', '想出', '弃权', '超时']) assert.ok(!shown.includes(word), word);
+    assert.equal(all(root, '.hole-cards').length + all(root, '.hole-more').length, 0);
     for (const seat of sealed.seatNos) {
       const card = lensFor(sealed, seat, lotNo);
       const private_ = [
         card.value === null ? null : card.valueKind === 'appraisal' ? STR.lens.appraisal(card.value) : STR.lens.value(card.value),
-        card.budget === null ? null : STR.lens.budget(card.budget, card.remaining),
+        card.budget === null ? null : STR.lens.purse(card.budget),
+        cardsLine(card),
         card.mission?.text,
         card.plan ? STR.lens.plan(card.plan.stars, card.plan.budget, card.plan.split) : null,
         card.plan?.persona ? STR.lens.persona(card.plan.persona) : null,
@@ -442,7 +574,7 @@ function assertInert(root, label) {
     if (name === 'data-seat') assert.match(value, /^[1-8]$/, label);
     if (name === 'data-term') assert.match(value, /^[a-z-]+$/, label);
     if (name === 'type') assert.equal(value, 'button', label);
-    if (name === 'id') assert.match(value, /^(?:glossary|guess-who|guess-price)$/, label);
+    if (name === 'id') assert.match(value, /^(?:glossary|guess-who|guess-price|hole-[1-8])$/, label);
     if (name === 'scope') assert.match(value, /^(?:col|row)$/, label);
     if (name === 'title') assert.ok(HINTS.has(value), `${label}: a hover hint that is not a glossary text: ${value}`);
     if (name === 'tabindex') assert.equal(value, '-1', label);

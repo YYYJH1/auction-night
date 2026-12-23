@@ -11,7 +11,8 @@
 // lot has played out, the ranking of the night.
 // The stage owns the scripts of each lot, so the page asks it how long a lot lasts (and, for the
 // highlights and the three-minute version, where in the lot a moment is), and the small state
-// that outlives a lot (whether the glossary is open, which lot explained the stop).
+// that outlives a lot (whether the glossary is open, which seat cards are open, which lot
+// explained the stop).
 //
 // A lot has two paces (lib/script.js): the reading pace of the lots, one script for each side of
 // the lens, and the pace of the three-minute version, which no lens changes.
@@ -76,7 +77,7 @@ export function createStage(doc, root, model, options = {}) {
   const reduceMotion = Boolean(options.reduceMotion);
   const recapScripts = new Map();
   const readingScripts = { on: new Map(), off: new Map() }; // by the side of the lens
-  const ui = { glossary: { open: false, focus: null }, noteLot: null };
+  const ui = { glossary: { open: false, focus: null }, cards: new Set(), noteLot: null };
   const guessLot = guessLotOf(model);
   let current = null;
 

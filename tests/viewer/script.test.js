@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import * as envelopes from '../../viewer/anim/envelopes.js';
 import { animationFor } from '../../viewer/anim/index.js';
 import { glancesOf, readingOf } from '../../viewer/lib/lines.js';
+import { readingScriptOf } from '../../viewer/lib/pace.js';
+import { indexReplay } from '../../viewer/lib/replay.js';
 import { BEATS, buildScript, READING, readSeconds, sameMoment, stateAt, talkSeconds } from '../../viewer/lib/script.js';
 import { STR } from '../../viewer/lib/strings.js';
-import { CLOCKS, modelOf, SEALED } from './helpers.js';
+import { CLOCKS, loadNight, modelOf, NIGHTS, SEALED } from './helpers.js';
 
 const sealed = modelOf(SEALED);
 const scriptOf = (model, lotNo) => {
@@ -241,11 +244,60 @@ test('without a reading the script is the one of the three-minute version, field
     push('tail', BEATS.tail);
     for (const options of [undefined, {}, { reading: null, afterHammer: null }]) {
       const { stopAt, resumeAt, ...rest } = buildScript(lot, bidSeconds, hammer, options);
-      assert.deepEqual(rest, { beats, duration: at, askAt: null, bidStart, bidSeconds, hostStart, hasHost: Boolean(lot.host), hammerAt: bidStart + hammer });
+      assert.deepEqual(rest, { beats, duration: at, askAt: null, bidStart, bidSeconds, hostStart, hasHost: Boolean(lot.host), hammerAt: bidStart + hammer, quietAt: null });
       assert.equal(resumeAt, hostStart);
       near(stopAt, bidStart + hammer + 0.02);
     }
   }
+});
+
+test('the stretch with nothing new after the hammer, from where playback goes over to the next thing', () => {
+  const at = (quiet, afterHammer = 7) => buildScript(lines, 10, 4, { reading: withLens, afterHammer, quiet });
+  const script = at(6);
+  near(script.quietAt, script.bidStart + 6);
+  near(script.resumeAt, script.bidStart + 7);
+  assert.ok(script.quietAt > script.stopAt);
+  near(at(6, null).resumeAt, at(6, null).hostStart, 'nothing new until the host');
+  near(at(6, null).quietAt, at(6, null).bidStart + 6);
+  assert.equal(at(99, null).quietAt, null, 'the animation is over by then');
+  near(at(-1).quietAt, at(-1).bidStart, 'never before the bids');
+  for (const [quiet, why] of [[null, 'not told'], [undefined, 'not told'], [NaN, 'not a number'], [7, 'no time between'], [8, 'later than the next thing'], [7 - 1e-9, 'a rounding error is no stretch'], ['6', 'not a number']]) {
+    assert.equal(at(quiet).quietAt, null, `${String(quiet)}: ${why}`);
+  }
+  assert.equal(buildScript(lines, 10, 4, { reading: withLens, afterHammer: 7 }).quietAt, null);
+  // A sum that rounds down would leave the animation short of the moment it was given.
+  for (let i = 0; i < 400; i += 1) {
+    const quiet = 3 + i * 0.01;
+    const odd = buildScript({ talk: [{ seat: 1, text: 'a'.repeat(i) }], host: 'h' }, 10, 4, { reading: { lines: [i], host: 1 }, quiet });
+    assert.ok(odd.quietAt === null || odd.quietAt - odd.bidStart >= quiet, `${quiet}`);
+  }
+});
+
+test('the envelopes have such a stretch once the verdict has had its time; the English bar and the Dutch clock have none', () => {
+  let stretches = 0;
+  const nights = [...NIGHTS.map((path) => indexReplay(loadNight(path))), sealed, modelOf(CLOCKS)];
+  for (const model of nights) {
+    for (const lot of model.lots) {
+      const anim = animationFor(lot.format);
+      const rest = glancesOf(model, lot);
+      const script = readingScriptOf(model, lot, anim);
+      const where = `${model.night.id} lot ${lot.lot}`;
+      if (anim.id !== 'envelopes') {
+        assert.equal(anim.quietFrom(lot, rest), anim.afterHammer(lot, rest), where);
+        assert.equal(script.quietAt, null, where);
+        continue;
+      }
+      const quiet = anim.hammerAt(lot, rest) + envelopes.TIMING.verdict;
+      assert.equal(anim.quietFrom(lot, rest), quiet, where);
+      const wanted = anim.afterHammer(lot, rest) - quiet > 1e-6;
+      assert.equal(script.quietAt !== null, wanted, where);
+      if (!wanted) continue;
+      near(script.quietAt, script.bidStart + quiet, where);
+      assert.ok(script.quietAt > script.stopAt && script.quietAt < script.resumeAt, where);
+      stretches += 1;
+    }
+  }
+  assert.ok(stretches > 30, `${stretches} stretches`);
 });
 
 test('switching the lens keeps the beat: the same offset when the beat is as long, else the same share of it', () => {

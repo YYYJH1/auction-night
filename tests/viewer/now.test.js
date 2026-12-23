@@ -7,8 +7,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { envelopeOrder } from '../../viewer/anim/envelopes.js';
+import { envelopeOrder, layout } from '../../viewer/anim/envelopes.js';
 import { cardsLine, lensFor } from '../../viewer/lib/lens.js';
+import { glancesOf } from '../../viewer/lib/lines.js';
 import { STR } from '../../viewer/lib/strings.js';
 import { createStage } from '../../viewer/ui/stage.js';
 import { FakeDocument } from './fake_dom.js';
@@ -223,18 +224,26 @@ test('between two envelopes the seat opened last stays with its bid, forwards an
       stage.render(lot.lot, true);
       const script = stage.scriptOf(lot.lot);
       const rows = envelopeOrder(lot);
+      const nothings = rows.filter((row) => row.bid === 0).length;
       const moments = [];
       for (let t = script.bidStart + 1.2 + 0.001; t < script.hammerAt; t += 0.05) moments.push(t);
       // Looked up once: thousands of searches of the whole tree would take seconds.
       const envelopes = all(root, '.bids .env');
-      const [who, num, count] = ['.now-who', '.now-num', '.now-count'].map((selector) => one(root, selector));
+      const [who, num, count, zeros] = ['.now-who', '.now-num', '.now-count', '.now-zeros'].map((selector) => one(root, selector));
       for (const t of [...moments, ...moments.toReversed()]) {
         stage.update(t);
         const where = `${model.night.id} lot ${lot.lot} at ${t}`;
         const opened = envelopes.filter((el) => !el.classList.contains('is-sealed')).length;
         const row = rows[opened - 1];
-        assert.equal(text(one(who, '.seat-no')), String(row.seat), where);
-        assert.ok(row.status === 'ok' ? text(num) === STR.now.bid(row.bid) : text(num) !== '', `${where}: ${text(num)}`);
+        if (nothings > 1 && opened <= nothings) {
+          assert.equal(opened, nothings, `${where}: they open together`);
+          assert.ok(pending(who) && pending(num), where);
+          assert.equal(zeros.children.length, nothings, where);
+        } else {
+          assert.equal(text(one(who, '.seat-no')), String(row.seat), where);
+          assert.ok(row.status === 'ok' ? text(num) === STR.now.bid(row.bid) : text(num) !== '', `${where}: ${text(num)}`);
+          assert.equal(zeros.children.length, 0, where);
+        }
         assert.equal(text(count), STR.now.sealed(rows.length - opened), where);
         if (!envelopes.some((el) => el.classList.contains('is-opening'))) gaps += 1;
       }
@@ -276,33 +285,81 @@ test('an English lot shows the opening price until a seat leaves, then the seat 
 });
 
 test('a bid the budget held down, and no bid at all, are told under the lens only', () => {
-  const raw = fixture(SEALED);
-  const lot1 = raw.timeline[0];
-  const bids = lot1.actions.filter((a) => a.phase === 'sealed');
-  const [clamped, silent, aborted] = bids;
-  Object.assign(clamped, { status: 'clamped', raw_value: 999 });
-  Object.assign(silent, { status: 'abstain', reason: 'timeout', value: null });
-  Object.assign(aborted, { status: 'abstain', reason: 'budget_aborted', value: null });
-  lot1.hammer.bids[silent.seat] = 0;
-  lot1.hammer.bids[aborted.seat] = 0;
-  const model = indexModel(raw);
-  const shown = (lens) => {
-    const { root, stage } = build(model);
-    stage.render(1, lens);
-    const script = stage.scriptOf(1, lens);
-    const found = new Map();
-    for (let t = script.bidStart; t < script.hammerAt; t += 0.05) {
+  // One seat without a bid at a time: two or more bids of nothing open together, and then the
+  // panel is on no single one of them.
+  for (const [reason, word] of [['timeout', STR.bids.abstain], ['budget_aborted', STR.bids.muted]]) {
+    const raw = fixture(SEALED);
+    const lot1 = raw.timeline[0];
+    const [clamped, , silent] = lot1.actions.filter((a) => a.phase === 'sealed');
+    Object.assign(clamped, { status: 'clamped', raw_value: 999 });
+    Object.assign(silent, { status: 'abstain', reason, value: null });
+    assert.equal(lot1.hammer.bids[silent.seat], 0);
+    const model = indexModel(raw);
+    const shown = (lens) => {
+      const { root, stage } = build(model);
+      stage.render(1, lens);
+      const script = stage.scriptOf(1, lens);
+      const found = new Map();
+      for (let t = script.bidStart; t < script.hammerAt; t += 0.05) {
+        stage.update(t);
+        if (!pending(one(root, '.now-who'))) found.set(Number(text(one(root, '.now-who .seat-no'))), text(one(root, '.now-num')));
+      }
+      return found;
+    };
+    const lit = shown(true);
+    assert.equal(lit.get(clamped.seat), STR.bids.clamped(999, lot1.hammer.bids[clamped.seat]));
+    assert.equal(lit.get(silent.seat), STR.now.why(word, STR.bids.reasons[reason]));
+    const dark = shown(false);
+    for (const seat of [clamped.seat, silent.seat]) assert.equal(dark.get(seat), STR.now.bid(lot1.hammer.bids[seat]));
+  }
+});
+
+test('bids of nothing that open together: their seats stand on the panel, then and only then', () => {
+  const night = indexModel(loadNight('seasons/s1/s1-d01-r5/replay.json'));
+  const lot = night.lot(8); // seven of its eight bids are nothing
+  const rows = envelopeOrder(lot);
+  const seats = rows.filter((row) => row.bid === 0).map((row) => row.seat).sort((a, b) => a - b);
+  assert.equal(seats.length, 7);
+  const plan = layout(lot, glancesOf(night, lot));
+  for (const lens of [true, false]) {
+    const { root, stage } = build(night);
+    stage.render(8, lens);
+    const script = stage.scriptOf(8, lens);
+    const zeros = one(root, '.now-zeros');
+    const nothingSaid = (t) => {
       stage.update(t);
-      if (!pending(one(root, '.now-who'))) found.set(Number(text(one(root, '.now-who .seat-no'))), text(one(root, '.now-num')));
+      assert.ok(pending(zeros) && zeros.children.length === 0, `${lens} at ${t}`);
+      for (const words of [STR.now.zeros(7), STR.bids.openingZeros(7)]) assert.ok(!text(root).includes(words), `${lens} at ${t}: ${words}`);
+    };
+    for (const t of [0, script.askAt, script.bidStart, script.bidStart + 1.19]) nothingSaid(t);
+    const open = script.bidStart + 1.2 + 0.01;
+    for (const t of [open, open + 1.5]) {
+      stage.update(t);
+      assert.equal(panel(root).getAttribute('data-phase'), 'bid');
+      assert.deepEqual(parts(root), ['now-head', 'now-lines']);
+      assert.deepEqual(headParts(root), ['now-lead', 'now-count'], 'no seat, no number and no cards of one seat');
+      assert.equal(text(one(root, '.now-lead')), STR.now.zeros(7));
+      assert.equal(text(one(root, '.now-count')), STR.now.sealed(1));
+      assert.ok(!pending(zeros));
+      assert.deepEqual(
+        zeros.children.map((el) => [el.className, text(one(el, '.seat-no')), text(one(el, 'strong'))]),
+        seats.map((seat) => [`now-zero seat-c${seat}`, String(seat), night.codename(seat)]),
+      );
+      assert.equal(all(root, '.now-item.is-current').length, 0, 'nothing that was said');
+      assert.equal(text(one(root, '.bids .env-caption')), STR.bids.openingZeros(7));
+      assert.equal(all(root, '.bids .env.is-sealed').length, 1);
     }
-    return found;
-  };
-  const lit = shown(true);
-  assert.equal(lit.get(clamped.seat), STR.bids.clamped(999, lot1.hammer.bids[clamped.seat]));
-  assert.equal(lit.get(silent.seat), STR.now.why(STR.bids.abstain, STR.bids.reasons.timeout));
-  assert.equal(lit.get(aborted.seat), STR.now.why(STR.bids.muted, STR.bids.reasons.budget_aborted));
-  const dark = shown(false);
-  for (const seat of [clamped.seat, silent.seat, aborted.seat]) assert.equal(dark.get(seat), STR.now.bid(lot1.hammer.bids[seat]));
+    stage.update(script.bidStart + plan.openStart(7) + 0.01);
+    assert.ok(pending(zeros) && zeros.children.length === 0, 'the last envelope is opened on its own');
+    assert.equal(text(one(root, '.now-who .seat-no')), String(rows.at(-1).seat));
+    assert.equal(text(one(root, '.now-num')), STR.now.bid(rows.at(-1).bid));
+    assert.equal(all(root, '.now-item.is-current').length, 1);
+    stage.update(open);
+    assert.equal(zeros.children.length, 7, 'back to them');
+    nothingSaid(script.bidStart + 1.19);
+    stage.update(script.hammerAt + 0.1);
+    assert.ok(pending(zeros) && zeros.children.length === 0, 'the hammer');
+  }
 });
 
 test('the host comes after the hammer and stays to the end; a blind box opens on the panel too', () => {

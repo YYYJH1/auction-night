@@ -9,7 +9,8 @@
 // as long as the length of the line says, within narrow bounds. With `reading` (lib/lines.js)
 // the lot is paced for someone who reads it: a line stays as long as its words need, and the
 // hammer is a moment to stop at. At that pace the lot may also have a beat before the bids in
-// which the audience is asked who will take it (lib/pace.js says which lots do).
+// which the audience is asked who will take it (lib/pace.js says which lots do), and playback
+// goes over a stretch after the hammer in which nothing new happens.
 
 import { clamp } from './safe.js';
 
@@ -54,14 +55,16 @@ export function readSeconds(chars) {
  * without it the script does not know when the hammer falls and `hammerAt` is null.
  * With `reading` (readingOf in lib/lines.js) the lot is paced for reading, see the head of this
  * file. `afterHammer` is the second of the bid animation at which the next new thing shows
- * (animationFor(format).afterHammer(lot)). `ask`, when above 0, is the length in seconds of the
- * beat between the last line and the bids in which the audience is asked.
+ * (animationFor(format).afterHammer(lot)), and `quiet` the second from which nothing new shows
+ * until then (animationFor(format).quietFrom(lot)). `ask`, when above 0, is the length in seconds
+ * of the beat between the last line and the bids in which the audience is asked.
  * Returns {beats, duration, askAt, bidStart, bidSeconds, hostStart, hasHost, hammerAt, stopAt,
- * resumeAt}, where askAt is the start of the asking (null without it), hammerAt the hammer on
- * the clock of the lot, stopAt the moment at which playback holds for it (null without a
- * hammer) and resumeAt the moment at which it goes on.
+ * resumeAt, quietAt}, where askAt is the start of the asking (null without it), hammerAt the
+ * hammer on the clock of the lot, stopAt the moment at which playback holds for it (null without
+ * a hammer), resumeAt the moment at which it goes on, and quietAt the moment from which playback
+ * jumps over to resumeAt (null when there is no such stretch).
  */
-export function buildScript(lot, bidSeconds, hammerOffset = null, { reading = null, afterHammer = null, ask = 0 } = {}) {
+export function buildScript(lot, bidSeconds, hammerOffset = null, { reading = null, afterHammer = null, quiet = null, ask = 0 } = {}) {
   const beats = [];
   let at = 0;
   const push = (kind, length, extra = {}) => {
@@ -105,7 +108,15 @@ export function buildScript(lot, bidSeconds, hammerOffset = null, { reading = nu
     // As with the hammer, a sum that rounds down would leave the animation just short of it.
     if (resumeAt - bidStart < after) resumeAt += 1e-9;
   }
-  return { beats, duration: at, askAt, bidStart, bidSeconds, hostStart, hasHost, hammerAt, stopAt, resumeAt };
+  let quietAt = null;
+  if (Number.isFinite(quiet)) {
+    const from = clamp(quiet, 0, bidSeconds);
+    let start = bidStart + from;
+    if (start - bidStart < from) start += 1e-9;
+    // A stretch as short as the error of a sum is none.
+    if (resumeAt - start > 1e-6) quietAt = start;
+  }
+  return { beats, duration: at, askAt, bidStart, bidSeconds, hostStart, hasHost, hammerAt, stopAt, resumeAt, quietAt };
 }
 
 /**

@@ -1,8 +1,10 @@
 // The panel under the lot card that says what is going on now: who is speaking and what they
 // say, then who might take the lot (ui/bet.js, or the card of the question, ui/guess.js), then
 // the bids as they are shown, each next to what that seat had said, and after the hammer the
-// result and what one seat wrote in private for the lot (ui/mind.js). The button that takes the
-// page on stays in the same place at the top right, so a viewer can click through without moving.
+// result and what one seat wrote in private for the lot (ui/mind.js). When the envelopes of
+// several bids of nothing open together, the panel names those seats instead. The button that
+// takes the page on stays in the same place at the top right, so a viewer can click through
+// without moving.
 //
 // The DOM is built once per lot. update() runs every frame and only changes classes, attributes
 // and text. All the lines are there from the start, stacked on one another, so that the longest
@@ -69,7 +71,10 @@ export function mountNow(doc, parent, lot, ctx) {
     );
     return { el, seat: line.seat, pledge, broken: brokenPledge(model, lot, line.seat) };
   });
-  const list = h(doc, 'ol', { class: 'now-lines' }, items.map((item) => item.el));
+  // The seats whose envelopes of nothing open together stand in the cell of the lines, which keeps
+  // its height. Filled when they open: until then the page does not say how many there are.
+  const zeros = h(doc, 'li', { class: 'now-zeros is-pending' });
+  const list = h(doc, 'ol', { class: 'now-lines' }, items.map((item) => item.el), zeros);
   const mine = h(doc, 'p', { class: 'now-mine is-pending' });
 
   const root = h(doc, 'section', { class: recap ? 'now' : 'now has-bet', 'aria-label': STR.now.label, 'data-phase': 'card' }, head, list, mine);
@@ -102,6 +107,7 @@ export function mountNow(doc, parent, lot, ctx) {
 
   let verdictKey = 0;
   let resultKey = '';
+  let zerosKey = '';
   const cardsOf = new Map(); // by seat, built when a seat is first shown
 
   /** What the lens says about a seat for this lot, in the head; '' with the lens off. */
@@ -162,6 +168,20 @@ export function mountNow(doc, parent, lot, ctx) {
     if (tally.total > 0) add('now-tally', STR.bet.tally(tally.hits, tally.total));
   }
 
+  /** The chips of the seats that bid nothing together, or none of them for no seats. */
+  function showZeros(seats) {
+    const key = seats.join(',');
+    toggle(zeros, 'is-pending', key === '');
+    if (key === zerosKey) return;
+    zerosKey = key;
+    clear(zeros);
+    for (const at of seats) {
+      zeros.appendChild(
+        h(doc, 'span', { class: `now-zero seat-c${at}` }, h(doc, 'span', { class: 'seat-no' }, String(at)), h(doc, 'strong', {}, model.codename(at))),
+      );
+    }
+  }
+
   /** The lines that the lens adds to the verdict, or none of them for false. */
   function showFacts(over) {
     clear(facts);
@@ -201,6 +221,8 @@ export function mountNow(doc, parent, lot, ctx) {
     // The seat on show: the speaker, or the one whose bid was shown last. On the lot card the
     // first line is already there, unseen, so that nothing moves when it comes.
     const turn = phase === 'bid' ? (frame.turn ?? null) : null;
+    // The seats whose envelopes of nothing are opening together: no single one of them is on show.
+    const shared = turn !== null && turn.seat === null ? turn.seats : [];
     const said = phase === 'talk' || phase === 'card' ? (items[Math.max(0, speaking)] ?? null) : null;
     const on = turn === null ? said : (items.find((item) => item.seat === turn.seat) ?? null);
     for (const item of items) {
@@ -209,7 +231,8 @@ export function mountNow(doc, parent, lot, ctx) {
     }
     // While a price falls nobody is named, so the seats stay on show instead of a line.
     const falling = phase === 'bid' && bet !== null && lot.format === 'dutch';
-    toggle(list, 'is-pending', lines.length === 0 || falling || phase === 'bet' || phase === 'ask' || phase === 'hammer');
+    toggle(list, 'is-pending', (lines.length === 0 && shared.length === 0) || falling || phase === 'bet' || phase === 'ask' || phase === 'hammer');
+    showZeros(shared);
 
     // The Dutch clock names the buyer, or that there is none, a moment before the hammer falls.
     // The panel keeps the sentence of the falling price until then.
@@ -220,6 +243,7 @@ export function mountNow(doc, parent, lot, ctx) {
     else if (phase === 'bet') words = STR.bet.title;
     else if (phase === 'hammer') words = STR.now.hammer;
     else if (phase === 'bid' && turn === null) words = picture;
+    else if (shared.length > 0) words = STR.now.zeros(shared.length);
     fill(lead, words);
 
     const seat = turn !== null ? turn.seat : phase === 'talk' ? said.seat : null;
@@ -229,7 +253,7 @@ export function mountNow(doc, parent, lot, ctx) {
       setText(name, model.codename(seat));
     }
     toggle(who, 'is-pending', seat === null);
-    const amount = turn === null ? { text: '', isNote: false } : amountOf(turn);
+    const amount = turn === null || shared.length > 0 ? { text: '', isNote: false } : amountOf(turn);
     fill(num, amount.text);
     toggle(num, 'is-note', amount.isNote);
     const whole = turn !== null && lens && turn.amount > 0 && turn.amount === model.remainingBefore(turn.seat, lot.lot);

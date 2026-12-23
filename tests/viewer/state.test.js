@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { animationFor } from '../../viewer/anim/index.js';
+import { glancesOf } from '../../viewer/lib/lines.js';
+import { readingScriptOf } from '../../viewer/lib/pace.js';
+import { indexReplay } from '../../viewer/lib/replay.js';
 import { formatHash, formatMomentHash } from '../../viewer/lib/route.js';
 import { buildScript, sameMoment } from '../../viewer/lib/script.js';
 import { initialState, isMoving, reduce, SPEEDS } from '../../viewer/lib/state.js';
+import { CLOCKS, loadNight, modelOf, SEALED } from './helpers.js';
 
 const ctx = { nightId: 'night-1', lotNos: [1, 2, 3, 4], durationOf: (lot) => 20 + lot };
 const hash = (lot) => formatHash('night-1', lot);
@@ -404,5 +409,93 @@ test('the new actions never change a state in place', () => {
     for (const action of [{ type: 'halt', value: false }, { type: 'line' }, { type: 'play' }, { type: 'toggle' }, { type: 'lens', value: false }, { type: 'seek', t: 1 }, { type: 'tick', dt: 0.25 }]) {
       assert.doesNotThrow(() => on(state, action), action.type);
     }
+  }
+});
+
+// ------------------------------------------------- the stretch with nothing new after the hammer
+
+// The same lot with a stretch from the 5.5th second of its bids, which the next new thing ends.
+const quiet = Object.fromEntries(
+  Object.entries(readings).map(([lens, reading]) => [lens, buildScript(twoLines, 10, 4, { reading, afterHammer: 7, quiet: 5.5 })]),
+);
+const calm = { ...ctx, durationOf: (lot, lens = true) => quiet[lens].duration, scriptOf: (lot, lens = true) => quiet[lens] };
+const still = quiet.true;
+const go = (state, action) => reduce(state, action, calm).state;
+const watching = (change = {}) => ({ ...initialState(calm), ...change });
+
+test('playing goes over the stretch with nothing new, at every speed, with the stop at the hammer off', () => {
+  for (const speed of SPEEDS) {
+    const state = go(watching({ halt: false, speed, t: still.quietAt - 0.1 }), { type: 'tick', dt: 0.25 });
+    assert.equal(state.t, still.resumeAt, `${speed}`);
+    assert.equal(state.hold, null);
+    assert.equal(state.playing, true);
+    assert.ok(go(state, { type: 'tick', dt: 0.25 }).t > still.resumeAt, 'and on from there as always');
+  }
+  const before = go(watching({ halt: false, t: still.quietAt - 1 }), { type: 'tick', dt: 0.25 });
+  assert.equal(before.t, still.quietAt - 0.75, 'not a moment before the stretch');
+});
+
+test('with the stop on, the page stops at the hammer first and then goes on after the stretch', () => {
+  let state = watching({ t: still.hammerAt - 0.1 });
+  state = go(state, { type: 'tick', dt: 0.25 });
+  assert.deepEqual([state.t, state.hold], [still.stopAt, 'hammer']);
+  assert.equal(go(state, { type: 'play' }).t, still.resumeAt);
+});
+
+test('the bar can be dragged into the stretch, and playing from there goes over it', () => {
+  const dragged = go(watching(), { type: 'seek', t: still.quietAt + 0.5 });
+  assert.equal(dragged.t, still.quietAt + 0.5);
+  assert.equal(go(dragged, { type: 'tick', dt: 0.25 }).t, still.resumeAt);
+  const paused = go(watching({ playing: false, t: 2 }), { type: 'seek', t: still.quietAt + 0.5 });
+  assert.equal(go(paused, { type: 'tick', dt: 0.25 }), paused, 'paused, nothing moves');
+  assert.equal(go(go(paused, { type: 'play' }), { type: 'tick', dt: 0.25 }).t, still.resumeAt);
+});
+
+test('a lot without such a stretch plays through, and so does a script of the three-minute version', () => {
+  const plain = buildScript(twoLines, 10, 4);
+  assert.equal(plain.quietAt, null);
+  for (const script of [lit, plain]) {
+    const own = { ...staged, durationOf: () => script.duration, scriptOf: () => script };
+    const from = script.hammerAt + 3.5; // where the other lot has its stretch
+    const state = reduce({ ...initialState(own), halt: false, t: from }, { type: 'tick', dt: 0.25 }, own).state;
+    assert.equal(state.t, from + 0.25);
+  }
+});
+
+test('on real lots the box is not skipped at any speed, and English and Dutch lots are played through', () => {
+  const sealed = modelOf(SEALED);
+  const clocks = modelOf(CLOCKS);
+  const published = indexReplay(loadNight('seasons/s1/s1-d01-r5/replay.json'));
+  const cases = [
+    [published, 5, true], // a blind box with two bids of nothing
+    [sealed, 4, false], // a blind box without one: it opens as soon as the verdict has had its time
+    [sealed, 3, true],
+    [clocks, 1, false], // the English bar
+    [clocks, 2, false], // the Dutch clock
+  ];
+  for (const [model, lotNo, stretch] of cases) {
+    const lot = model.lot(lotNo);
+    const anim = animationFor(lot.format);
+    const rest = glancesOf(model, lot);
+    const script = readingScriptOf(model, lot, anim, { guessLot: null });
+    const own = { nightId: 'n', lotNos: [lotNo], durationOf: () => script.duration, scriptOf: () => script };
+    assert.equal(script.quietAt !== null, stretch, `lot ${lotNo}`);
+    for (const speed of SPEEDS) {
+      let state = { ...initialState(own), halt: false, speed, t: script.bidStart };
+      const times = [state.t];
+      while (state.t < script.hostStart) {
+        state = reduce(state, { type: 'tick', dt: 0.25 }, own).state;
+        times.push(state.t);
+      }
+      const jumps = times.slice(1).filter((t, i) => Math.abs(t - times[i] - speed * 0.25) > 1e-9);
+      assert.deepEqual(jumps, stretch ? [script.resumeAt] : [], `lot ${lotNo} at ${speed}x`);
+      if (!stretch) continue;
+      assert.ok(times.every((t) => t <= script.quietAt || t >= script.resumeAt), `lot ${lotNo} at ${speed}x`);
+    }
+    if (lot.format !== 'blind_box') continue;
+    // The box opens at the very moment the page goes on to.
+    const open = (t) => anim.frameAt(lot, t - script.bidStart, { rest }).reveal;
+    assert.notEqual(open(script.resumeAt), null);
+    assert.equal(open(script.resumeAt - 0.01), null);
   }
 });

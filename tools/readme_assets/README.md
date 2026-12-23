@@ -29,7 +29,7 @@ The pictures of the replay page are the lot GIF in the READMEs and the awards pa
 ```
 R=docs/demo/trial-d01-r1.json    # the night of the pictures; any replay.json from auction-night export works
 for t in light dark; do
-  node tools/readme_assets/capture_replay.mjs --replay $R --lot 5 --lang zh --theme $t --out docs/assets/lot-$t.gif
+  node tools/readme_assets/capture_replay.mjs --replay $R --lot 5 --lang zh --theme $t --height 664 --out docs/assets/lot-$t.gif
   node tools/readme_assets/capture_replay.mjs --replay $R --view awards --lang zh --theme $t --height 762 --out docs/assets/awards-$t.png
   node tools/readme_assets/capture_replay.mjs --replay $R --view review --lang zh --theme $t --height 641 --out docs/assets/review-$t.png
 done

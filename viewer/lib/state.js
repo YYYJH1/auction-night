@@ -13,6 +13,11 @@
 // tick that reaches one of the hold points of the lot (holdsOf); seeking, jumping and going to
 // another lot drop it.
 //
+// After the hammer there can be a stretch of the lot in which nothing new shows (quietAt and
+// resumeAt of the script). Playing does not sit through it, whether the page stopped at the
+// hammer or not, and going on from the stop takes up after it. The time can be dragged into it;
+// the next tick goes over it.
+//
 // `guess` is null when the night asks nothing, else {lot, status, seat, band}: the one lot of the
 // question (lib/guess.js), whether it is 'open', 'answered' or 'skipped', and what was picked.
 // While the question is open and that lot is on show (isAsking), the lens is shut whatever the
@@ -137,6 +142,12 @@ function step(ctx, lot, direction) {
 /** The script of the lot on show as it is shown now, or null when the page has none. */
 function scriptOn(state, ctx) {
   return ctx.scriptOf?.(state.lot, lensShown(state)) ?? null;
+}
+
+/** `t`, or the end of the stretch of the script with nothing new when `t` is inside it. */
+function pastQuiet(script, t) {
+  const from = script?.quietAt ?? null;
+  return from !== null && t > from && t < script.resumeAt ? script.resumeAt : t;
 }
 
 /** The moments of the lot on show at which playback holds, in order: [{at, hold}]. */
@@ -311,10 +322,11 @@ function transition(state, action, ctx) {
     }
     case 'tick': {
       if (!isMoving(state) || !(action.dt > 0)) return none(state);
-      const t = state.t + Math.min(action.dt, MAX_STEP) * state.speed;
+      const next = state.t + Math.min(action.dt, MAX_STEP) * state.speed;
       // A hold point on the way stops the clock on it, however long the step is.
-      const held = holdsOf(state, ctx).find((x) => x.at > state.t && x.at <= t);
+      const held = holdsOf(state, ctx).find((x) => x.at > state.t && x.at <= next);
       if (held !== undefined) return none({ ...state, t: held.at, hold: held.hold });
+      const t = pastQuiet(scriptOn(state, ctx), next);
       const length = ctx.durationOf(state.lot, lensShown(state));
       if (t < length) return none({ ...state, t });
       const following = step(ctx, state.lot, 1);

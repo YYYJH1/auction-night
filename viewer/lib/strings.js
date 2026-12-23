@@ -80,6 +80,8 @@ export const STR = Object.freeze({
     all: '全部预算',
     was: '刚才说',
     sealed: (n) => (n === 0 ? '全部拆开了' : `还剩 ${n} 封没拆`),
+    // Over the seats whose envelopes of nothing open together.
+    zeros: (n) => `${n} 个座位出价 0`,
     standing: (n) => `场上还剩 ${n} 人`,
   }),
 
@@ -477,7 +479,10 @@ export const STR = Object.freeze({
     off: '底牌镜头已关：每件拍品只显示选手当时看得到的公开信息。',
     value: (n) => `估值 ${n}`,
     appraisal: (n) => `鉴定价 ${n}`,
-    budget: (budget, left) => (left === null ? `预算 ${budget}` : `预算 ${budget}，此时还剩 ${left}`),
+    purse: (n) => `开场预算 ${n}`,
+    // The button on a seat card that opens the rest of what the seat knew.
+    more: '任务和计划',
+    morePlan: '计划',
     plan: (stars, budget, split) => {
       const parts = [];
       if (stars) parts.push(stars);
@@ -495,7 +500,7 @@ export const STR = Object.freeze({
     guess: (target, name, guess, truth) => `读心：${STR.lens.reading(target, name, guess, truth)}`,
     // What a seat had for a lot and what it had left to spend, in one line.
     cards: (kind, value, left) => {
-      const worth = value === null ? null : kind === 'appraisal' ? `鉴定价 ${value}` : `估值 ${value}`;
+      const worth = value === null ? null : kind === 'appraisal' ? STR.lens.appraisal(value) : STR.lens.value(value);
       return [worth, left === null ? null : `还剩 ${left}`].filter((part) => part !== null).join(' · ');
     },
     noCard: '没有这个座位的底牌记录。',
@@ -521,6 +526,7 @@ export const STR = Object.freeze({
     }),
     intro: '所有人的出价都封在信封里。',
     opening: (seat, name) => `${seat} 号${name}的信封打开了`,
+    openingZeros: (n) => `${n} 封一起打开，都是 0`,
     nobody: '没有人参加这一件。',
     abstain: '弃权',
     muted: '未行动',

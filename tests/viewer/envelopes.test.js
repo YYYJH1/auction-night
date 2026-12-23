@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { duration, envelopeOrder, frameAt, layout, TIMING } from '../../viewer/anim/envelopes.js';
-import { fixture, loadFixture, modelOf, SEALED } from './helpers.js';
+import { isSealedFormat } from '../../viewer/lib/format.js';
+import { glancesOf } from '../../viewer/lib/lines.js';
+import { indexReplay } from '../../viewer/lib/replay.js';
+import { fixture, loadFixture, loadNight, modelOf, NIGHTS, SEALED } from './helpers.js';
 
 const STEP = TIMING.open + TIMING.gap;
 
@@ -384,4 +387,116 @@ test('the fixture night never changes the replay it reads', () => {
   const before = JSON.stringify(replay);
   for (const entry of replay.timeline) for (let i = 0; i <= 50; i += 1) frameAt(entry, (duration(entry) * i) / 50);
   assert.equal(JSON.stringify(replay), before);
+});
+
+// ----------------------------------------------------- bids of nothing that open together
+
+// With these rests a look back takes, beyond the usual pause: 0.7 s on seat 1, 1.2 on seat 2,
+// 0.3 on seat 3, 1.5 on seat 4 (the longest there is) and 0.6 on seat 5, 4.3 s in all. The other
+// numbers are those of TIMING: 1.2 s of intro, 1.0 to open, 0.3 between, 1.2 for the nothings.
+const REST = { 1: 1.0, 2: 1.5, 3: 0.6, 4: 9, 5: 0.9 };
+
+const near = (a, b, message = '') => assert.ok(Math.abs(a - b) < 1e-9, `${message} ${a} is not ${b}`);
+const startsOf = (plan) => plan.rows.map((_, order) => plan.openStart(order));
+
+/** Five seats bid `bids`; the highest bid wins, and nobody does when all are nothing. */
+function five(bids, format = 'sealed_first') {
+  const [seat, top] = Object.entries(bids).sort((a, b) => b[1] - a[1])[0];
+  return lotOf(format, bids, top > 0 ? { winner: Number(seat), price: top, true_value: 90 } : { true_value: 90 });
+}
+
+// [case, bids, seats that open together, the start of each envelope in opening order, the hammer]
+const CASES = [
+  ['no bid of nothing', { 1: 10, 2: 20, 3: 30, 4: 40, 5: 50 }, 0, [1.2, 3.2, 5.7, 7.3, 10.1], 12.0],
+  ['one', { 1: 0, 2: 20, 3: 30, 4: 40, 5: 50 }, 0, [1.2, 2.5, 5.0, 6.6, 9.4], 11.3],
+  ['two', { 1: 0, 2: 0, 3: 30, 4: 40, 5: 50 }, 2, [1.2, 1.2, 3.4, 5.0, 7.8], 9.7],
+  ['two that are not the first seats', { 1: 50, 2: 0, 3: 30, 4: 0, 5: 10 }, 2, [1.2, 1.2, 3.4, 5.3, 6.9], 8.9],
+  ['three', { 1: 0, 2: 0, 3: 0, 4: 40, 5: 50 }, 3, [1.2, 1.2, 1.2, 3.4, 6.2], 8.1],
+  ['all', { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 }, 5, [1.2, 1.2, 1.2, 1.2, 1.2], 3.4],
+];
+
+for (const [name, bids, together, starts, hammer] of CASES) {
+  test(`with a rest, ${name}: the moments, and the length that opening each one would take`, () => {
+    for (const format of ['sealed_first', 'blind_box']) {
+      const plan = layout(five(bids, format), REST);
+      assert.equal(plan.together, together);
+      startsOf(plan).forEach((start, order) => near(start, starts[order], `envelope ${order}`));
+      near(plan.verdictAt, hammer, 'hammer');
+      // Opening every one on its own with every look taken, then the verdict: 1.2 + 5 x 1.3 + 4.3.
+      near(plan.revealAt, 12.0 + TIMING.verdict, 'the box, or the end of the verdict');
+      near(plan.total, 12.0 + TIMING.verdict + (format === 'blind_box' ? TIMING.reveal : 0) + TIMING.tail, 'the length');
+    }
+  });
+
+  test(`without a rest, ${name}: every envelope on its own, at the moments it always had`, () => {
+    const plan = layout(five(bids));
+    assert.equal(plan.together, 0);
+    assert.deepEqual(startsOf(plan), [0, 1, 2, 3, 4].map((order) => TIMING.intro + order * STEP));
+    assert.equal(plan.verdictAt, TIMING.intro + 5 * STEP);
+    assert.equal(plan.total, TIMING.intro + 5 * STEP + TIMING.verdict + TIMING.tail);
+  });
+}
+
+test('bids of nothing open together with one turn and no focus, then one envelope at a time', () => {
+  const actions = [{ seq: 1, seat: 4, phase: 'sealed', status: 'abstain', reason: 'timeout' }];
+  const lot = lotOf('sealed_first', { 1: 50, 2: 0, 3: 30, 4: 0, 5: 10 }, { winner: 1, price: 50, actions });
+  const at = (t) => frameAt(lot, t, { rest: REST });
+  assert.deepEqual([at(1.19).turn, at(1.19).focus], [null, null]);
+  const shared = { seat: null, seats: [2, 4], kind: 'bid', amount: 0, status: 'ok', reason: null, raw_value: null, left: 3 };
+  const sealed = [[5, 'sealed'], [3, 'sealed'], [1, 'sealed']];
+  for (const [t, state, progress] of [[1.2, 'opening', 0], [1.7, 'opening', 0.5], [2.21, 'open', 1], [3.39, 'open', 1]]) {
+    const frame = at(t);
+    assert.deepEqual(frame.turn, shared, `${t}`);
+    assert.equal(frame.focus, null, `${t}`);
+    assert.equal(frame.leader, null, 'a bid of nothing never leads');
+    assert.deepEqual(frame.envelopes.map((e) => [e.seat, e.state]), [[2, state], [4, state], ...sealed], `${t}`);
+    for (const e of frame.envelopes.slice(0, 2)) near(e.progress, progress, `${t}`);
+    // Each envelope still says of its own seat what the record says.
+    assert.deepEqual(frame.envelopes.slice(0, 2).map((e) => [e.bid, e.status, e.reason]), [[0, 'ok', null], [0, 'abstain', 'timeout']]);
+  }
+  const own = { seat: 5, seats: [5], kind: 'bid', amount: 10, status: 'ok', reason: null, raw_value: null, left: 2 };
+  assert.deepEqual(at(3.41).turn, own);
+  assert.deepEqual([at(3.41).focus, at(3.41).leader], [5, null]);
+  assert.deepEqual([at(4.5).focus, at(4.5).leader, at(4.5).turn], [null, 5, own], 'held after it opened');
+  assert.deepEqual([at(5.31).turn.seats, at(5.31).turn.left], [[3], 1]);
+  assert.deepEqual([at(8.89).turn.seat, at(8.89).turn.left], [1, 0]);
+  assert.equal(at(8.91).turn, null, 'the hammer');
+  assert.deepEqual(at(8.91).envelopes.map((e) => e.state), ['open', 'open', 'open', 'open', 'open']);
+  // Dragged back, the picture is the same as the first time.
+  const earlier = at(1.7);
+  at(8.91);
+  assert.deepEqual(at(1.7), earlier);
+  assert.deepEqual(at(0).envelopes.map((e) => e.state), Array(5).fill('sealed'));
+});
+
+test('on every published night the envelopes are all open at the hammer, and each opens once', () => {
+  let lots = 0;
+  let shared = 0;
+  for (const path of NIGHTS) {
+    const model = indexReplay(loadNight(path));
+    for (const lot of model.lots.filter((l) => isSealedFormat(l.format))) {
+      const where = `${path} lot ${lot.lot}`;
+      const rest = glancesOf(model, lot);
+      const plan = layout(lot, rest);
+      const spare = TIMING.verdict + (plan.blind ? TIMING.reveal : 0) + TIMING.tail;
+      assert.ok(plan.verdictAt <= plan.total - spare + 1e-9, where);
+      assert.ok(frameAt(lot, plan.verdictAt, { rest }).envelopes.every((e) => e.state === 'open'), where);
+      const states = new Map(plan.rows.map((row) => [row.seat, []]));
+      for (let t = 0; t <= plan.total + 0.1; t += 0.05) {
+        for (const e of frameAt(lot, t, { rest }).envelopes) {
+          if (states.get(e.seat).at(-1) !== e.state) states.get(e.seat).push(e.state);
+        }
+      }
+      for (const [seat, seen] of states) assert.deepEqual(seen, ['sealed', 'opening', 'open'], `${where} seat ${seat}`);
+      // The bids above nothing open from the lowest to the highest, one by one.
+      const paid = plan.rows.map((row, order) => [row.bid, plan.openStart(order)]).filter(([bid]) => bid > 0);
+      for (let i = 1; i < paid.length; i += 1) {
+        assert.ok(paid[i][0] >= paid[i - 1][0], `${where}: ${paid[i][0]} after ${paid[i - 1][0]}`);
+        assert.ok(paid[i][1] >= paid[i - 1][1] + STEP - 1e-9, `${where}: two at once`);
+      }
+      lots += 1;
+      if (plan.together > 0) shared += 1;
+    }
+  }
+  assert.ok(lots > 40 && shared > 10, `${lots} lots, ${shared} with bids of nothing together`);
 });

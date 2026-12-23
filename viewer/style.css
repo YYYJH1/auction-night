@@ -573,6 +573,26 @@ a.lot-link:hover {
   visibility: hidden;
 }
 
+/* The seats that bid nothing together stand where the lines do, one chip each. */
+.now-zeros {
+  grid-area: 1 / 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 8px;
+}
+
+.now-zero {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px 4px 5px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
 /* The words above the line that is said again with the bid keep their place in the talk, so that
    the line does not move between the two. */
 .now-was {
@@ -1161,7 +1181,14 @@ a.lot-link:hover {
   height: 5px;
 }
 
+/* On a seat card the button stands beside the line of numbers where there is room, and under it
+   where there is not. What it opens takes the whole width. */
 .thought.hole {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: center;
+  justify-content: space-between;
   border-style: dashed;
 }
 
@@ -1173,8 +1200,21 @@ a.lot-link:hover {
   margin-bottom: 0;
 }
 
-.th-value {
+/* What the lot is worth to the seat and what it has left, always on the card; the rest opens. */
+.hole-cards {
+  margin: 0;
+  font-size: 15px;
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.hole-more {
+  padding: 1px 10px;
+  font-size: 12px;
+}
+
+.hole-rest {
+  flex-basis: 100%;
 }
 
 .th-persona,
@@ -1280,9 +1320,23 @@ a.lot-link:hover {
   color: var(--muted);
 }
 
+/* The envelopes are laid out by the width of their own panel, not by that of the window: beside the
+   column of lots a wider window can leave them less room than a narrower one does. */
+.bids {
+  container: bids / inline-size;
+}
+
+/* One row where there is room and two where there is not. The view gives the row the number of
+   columns for each (--env-wide, --env-narrow), and the columns shrink together when the room is
+   short. The height of an envelope and of its flap, and how far the slip rises out of it, are set
+   here, so that a narrow row changes them together. */
 .env-row {
-  display: flex;
-  flex-wrap: wrap;
+  --env-h: 88px;
+  --env-flap: 34px;
+  --env-rise: 50px;
+  display: grid;
+  grid-template-columns: repeat(var(--env-wide), minmax(0, 132px));
+  align-items: start;
   gap: 6px 14px;
   margin: 0;
   padding: 0;
@@ -1290,39 +1344,39 @@ a.lot-link:hover {
 }
 
 .env {
-  width: 132px;
+  min-width: 0;
 }
 
 .env-paper {
   position: relative;
-  width: 132px;
-  height: 88px;
-  margin-top: 46px;
+  height: var(--env-h);
+  margin-top: calc(var(--env-rise) - 4px);
   perspective: 420px;
 }
 
 .env-slip {
   position: absolute;
   top: 14px;
-  right: 12px;
-  left: 12px;
+  right: 9%;
+  left: 9%;
   z-index: 1;
   display: flex;
   justify-content: center;
-  height: 58px;
+  height: calc(var(--env-h) - 30px);
   padding-top: 4px;
   border-radius: 4px 4px 0 0;
   background: #fff;
   color: #1a1a1a;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
   opacity: calc(0.2 + var(--open, 0) * 0.8);
-  transform: translateY(calc(var(--open, 0) * -50px));
+  transform: translateY(calc(var(--open, 0) * var(--env-rise) * -1));
 }
 
 .env-bid {
   font-size: 22px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .env.is-abstain .env-slip {
@@ -1364,7 +1418,7 @@ a.lot-link:hover {
 }
 
 .env-name {
-  max-width: 120px;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1378,7 +1432,7 @@ a.lot-link:hover {
   right: 0;
   left: 0;
   z-index: 3;
-  height: 34px;
+  height: var(--env-flap);
   background: var(--paper-dark);
   clip-path: polygon(0 0, 100% 0, 50% 100%);
   opacity: calc(1 - var(--open, 0) * 1.4);
@@ -1411,6 +1465,7 @@ a.lot-link:hover {
   margin: 4px 0 0;
   font-size: 11.5px;
   color: var(--muted);
+  overflow-wrap: anywhere;
 }
 
 .env-pay {
@@ -1425,6 +1480,49 @@ a.lot-link:hover {
   margin: 10px 0 0;
   font-size: 13.5px;
   color: var(--muted);
+}
+
+@container bids (max-width: 700px) {
+  .env-row {
+    --env-h: 70px;
+    --env-flap: 24px;
+    --env-rise: 42px;
+    grid-template-columns: repeat(var(--env-narrow), minmax(0, 132px));
+    justify-content: center;
+    gap: 6px 8px;
+  }
+
+  /* The number of the seat stays clear of the flap. */
+  .env-body {
+    gap: 1px;
+    padding-bottom: 5px;
+  }
+
+  .env-badge {
+    width: 18px;
+    height: 18px;
+    font-size: 11px;
+  }
+
+  .env-name {
+    font-size: 12px;
+    line-height: 1.35;
+  }
+
+  .env-bid {
+    font-size: 18px;
+  }
+
+  .env.is-abstain .env-bid {
+    font-size: 14px;
+  }
+
+  .env-flap::after {
+    top: 5px;
+    width: 12px;
+    height: 12px;
+    margin-left: -6px;
+  }
 }
 
 .verdict:empty {
@@ -1819,16 +1917,22 @@ a.lot-link:hover {
   margin: 0;
 }
 
-.gloss-toggle::after {
+/* The buttons that open something under them, the glossary of a lot and the rest of a seat card:
+   the arrow and the colour say whether it is open. */
+.gloss-toggle::after,
+.hole-more::after {
   content: ' \25BE';
+  white-space: pre; /* keeps the space before the arrow where the button is a flex box */
 }
 
-.gloss-toggle[aria-expanded='true'] {
+.gloss-toggle[aria-expanded='true'],
+.hole-more[aria-expanded='true'] {
   border-color: var(--accent);
   color: var(--accent);
 }
 
-.gloss-toggle[aria-expanded='true']::after {
+.gloss-toggle[aria-expanded='true']::after,
+.hole-more[aria-expanded='true']::after {
   content: ' \25B4';
 }
 
@@ -3114,21 +3218,6 @@ html {
 
   .recap-inner[data-phase='card'] .recap-lot {
     font-size: 23px;
-  }
-
-  /* Two envelopes side by side, not one under the other. */
-  .env-row {
-    justify-content: center;
-    gap: 6px 10px;
-  }
-
-  .env,
-  .env-paper {
-    width: 118px;
-  }
-
-  .env-name {
-    max-width: 104px;
   }
 
   /* The headings of the overlay table fit their columns, and a code name has room to wrap. */

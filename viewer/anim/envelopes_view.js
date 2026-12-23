@@ -1,9 +1,10 @@
 // Draws the frames of anim/envelopes.js.
 //
 // The DOM is built once per lot. Envelopes sit in seat order, so their places on the table
-// say nothing about the bids; they open in bid order. update(frame) only changes classes,
-// text and one style property (--open, the angle of the flap), so CSS does the painting.
-// A closed envelope holds no bid text, and an opened one shows it.
+// say nothing about the bids; they open in bid order. The row is told how many there are in two
+// style properties, for one row of them and for two, and CSS picks the one that fits. update(frame)
+// only changes classes, text and one style property (--open, the angle of the flap), so CSS does
+// the painting. A closed envelope holds no bid text, and an opened one shows it.
 
 import { h, setAttr, setText, toggle } from '../lib/dom.js';
 import { STR } from '../lib/strings.js';
@@ -49,6 +50,10 @@ export function mountEnvelopes(doc, parent, lot, ctx) {
   const items = new Map(seats.map((seat) => [seat, buildEnvelope(doc, seat, model)]));
   const rule = h(doc, 'p', { class: 'env-rule' }, ruleText(lot));
   const row = h(doc, 'ul', { class: 'env-row' }, [...items.values()].map((item) => item.el));
+  // The columns of the row: all the envelopes side by side, or, in a narrow picture, half of them
+  // (rounded up) in each of two rows. Four or fewer fit in one row there too.
+  row.style.setProperty('--env-wide', String(seats.length));
+  row.style.setProperty('--env-narrow', String(seats.length <= 4 ? seats.length : Math.ceil(seats.length / 2)));
   const caption = h(doc, 'p', { class: 'env-caption', 'aria-live': 'polite' });
   const verdictBox = h(doc, 'div', { class: 'verdict' });
   const root = h(doc, 'div', { class: 'bid-stage env-stage', 'data-phase': 'intro' }, rule, row, caption, verdictBox);
@@ -78,14 +83,14 @@ export function mountEnvelopes(doc, parent, lot, ctx) {
       setText(item.note, note);
       setText(item.pay, e.pays !== null && e.pays > 0 ? STR.bids.pays(e.pays) : '');
     }
-    // Nothing is opening in the short pause after an envelope. The sentence of the last one stays
-    // until the hammer falls, so that the line under the envelopes does not go empty.
-    const opened = frame.phase === 'opening' ? frame.envelopes.filter((e) => e.state === 'open').at(-1) : undefined;
-    const spoken = frame.focus ?? opened?.seat ?? null;
+    // The turn is what was opened last, and it stays in the short pause after an envelope, so that
+    // the line under the envelopes does not go empty until the hammer falls.
+    const { turn } = frame;
     let text = '';
     if (seats.length === 0 && frame.phase !== 'intro') text = STR.bids.nobody;
     else if (frame.phase === 'intro') text = STR.bids.intro;
-    else if (spoken !== null) text = STR.bids.opening(spoken, `「${model.codename(spoken)}」`);
+    else if (turn !== null && turn.seat === null) text = STR.bids.openingZeros(turn.seats.length);
+    else if (turn !== null) text = STR.bids.opening(turn.seat, `「${model.codename(turn.seat)}」`);
     setText(caption, text);
     const key = (frame.verdict === null ? 0 : 1) + (frame.reveal === null ? 0 : 2);
     if (key !== verdictKey) {

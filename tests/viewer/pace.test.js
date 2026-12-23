@@ -147,19 +147,28 @@ test('with a rest the length of a lot on the clock does not tell which bids were
     assert.deepEqual(lengths, lengths.map(() => lengths[0]), format);
   }
   const blind = envelopes.layout(sealedLot(bids[1], { format: 'blind_box' }), rest);
-  near(blind.revealAt - blind.verdictAt, envelopes.TIMING.verdict + (1.7 - 0.3) + (0.9 - 0.3) + (1.2 - 0.3), 'waited out before the box opens');
+  // The three bids of nothing open together: what their own turns and looks would have taken is
+  // waited out before the box opens.
+  const { open, gap, zeros, verdict } = envelopes.TIMING;
+  const looks = (1.7 - 0.3) + (0.9 - 0.3) + (1.2 - 0.3);
+  near(blind.revealAt - blind.verdictAt, verdict + looks + 3 * (open + gap) - (open + zeros), 'waited out before the box opens');
 });
 
-test('without a rest, or with an empty one, the envelopes keep their times exactly', () => {
+test('without a rest the envelopes keep their times exactly, and an empty rest keeps the length', () => {
   eachLot((model, lot, where) => {
     if (animationFor(lot.format).id !== 'envelopes') return;
-    const n = envelopes.envelopeOrder(lot).length;
+    const rows = envelopes.envelopeOrder(lot);
+    const n = rows.length;
     const plain = envelopes.layout(lot);
     const { intro, open, gap, verdict, reveal, tail } = envelopes.TIMING;
     assert.equal(plain.verdictAt, intro + n * (open + gap), where);
     assert.equal(plain.total, plain.verdictAt + verdict + (plain.blind ? reveal : 0) + tail, where);
+    assert.deepEqual(rows.map((_, i) => plain.openStart(i)), rows.map((_, i) => intro + i * (open + gap)), where);
+    assert.equal(plain.together, 0, where);
     assert.equal(envelopes.duration(lot), envelopes.duration(lot, {}), where);
     assert.equal(envelopes.duration(lot, null), plain.total, where);
+    const nothings = rows.filter((row) => row.bid === 0).length;
+    assert.equal(envelopes.layout(lot, {}).together, nothings > 1 ? nothings : 0, where);
   });
 });
 
@@ -169,7 +178,7 @@ test('the turn is the envelope opened last, from the first one until the hammer'
   const turnAt = (t) => envelopes.frameAt(lot, t).turn;
   assert.equal(turnAt(0), null);
   assert.equal(turnAt(plan.openStart(0) - 0.001), null);
-  assert.deepEqual(turnAt(plan.openStart(0)), { seat: 1, kind: 'bid', amount: 0, status: 'ok', reason: null, raw_value: null, left: 2 });
+  assert.deepEqual(turnAt(plan.openStart(0)), { seat: 1, seats: [1], kind: 'bid', amount: 0, status: 'ok', reason: null, raw_value: null, left: 2 });
   assert.deepEqual(turnAt(plan.openStart(1) - 0.001), turnAt(plan.openStart(0)), 'held between two envelopes');
   assert.deepEqual([turnAt(plan.openStart(1)).seat, turnAt(plan.openStart(1)).left], [2, 1]);
   assert.deepEqual([turnAt(plan.openStart(2)).seat, turnAt(plan.openStart(2)).left], [3, 0]);
@@ -254,11 +263,18 @@ test('every turn of every lot names a seat of the lot and the number the replay 
       const frame = anim.frameAt(lot, t, { lens: true, rest });
       if (frame.turn === null) continue;
       assert.equal(frame.verdict, null, where);
-      if (seen.at(-1)?.seat !== frame.turn.seat) seen.push(frame.turn);
+      // An envelope turn lists its seats; a seat that leaves the English bar is the only one.
+      const key = (turn) => String(turn.seats ?? turn.seat);
+      if (seen.length === 0 || key(seen.at(-1)) !== key(frame.turn)) seen.push(frame.turn);
     }
     if (anim.id === 'envelopes') {
       const rows = envelopes.envelopeOrder(lot);
-      assert.deepEqual(seen.map((turn) => [turn.seat, turn.amount]), rows.map((row) => [row.seat, row.bid]), where);
+      // The bids of nothing open together, as one turn, when there are two or more.
+      const nothings = rows.filter((row) => row.bid === 0);
+      const together = nothings.length > 1 ? nothings : [];
+      const wanted = rows.slice(together.length).map((row) => [row.seat, [row.seat], row.bid]);
+      if (together.length > 0) wanted.unshift([null, together.map((row) => row.seat).sort((a, b) => a - b), 0]);
+      assert.deepEqual(seen.map((turn) => [turn.seat, turn.seats, turn.amount]), wanted, where);
     } else if (anim.id === 'english') {
       const exits = english.exitsOf(lot);
       assert.deepEqual(seen.map((turn) => [turn.seat, turn.amount]), exits.map((e) => [e.seat, e.price]), where);

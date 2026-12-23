@@ -11,10 +11,13 @@
 //
 // The page can give a rest, {seat: seconds}: how long it takes to run over what that seat said.
 // The table then rests that long, within bounds, on an envelope with a bid above nothing, while
-// the panel shows the words next to the bid. A bid of nothing is followed by the usual pause; the
-// rest it does not get is waited out after the verdict, in a stretch that playback jumps over
-// when it goes on, so that the length of the lot on the clock does not tell how many bids were
-// nothing. Without a rest every envelope is followed by the same pause.
+// the panel shows the words next to the bid. A bid of nothing has no look back: a single one is
+// followed by the usual pause, and two or more are not opened one by one. They open together after
+// the intro and stay for a moment, and the others follow from the lowest bid up. The length of the
+// animation is still that of opening every envelope on its own with every look taken: what is
+// saved is waited out after the verdict, in a stretch that playback jumps over (quietFrom in
+// anim/index.js), so that the length of the lot on the clock does not tell how many bids were
+// nothing. Without a rest every envelope is opened on its own and followed by the same pause.
 
 import { MUTED_REASON } from '../lib/replay.js';
 import { clamp } from '../lib/safe.js';
@@ -25,6 +28,7 @@ export const TIMING = Object.freeze({
   open: 1.0, // one envelope opens
   gap: 0.3, // pause before the next one
   gapMost: 1.8, // with a rest given: the longest pause on a bid
+  zeros: 1.2, // with a rest given: how long bids of nothing that open together stay
   verdict: 2.2, // the hammer, the winner and the price
   reveal: 2.4, // blind box only: the true value
   tail: 0.6,
@@ -92,6 +96,10 @@ export function bidNotes(row, lens) {
 export function layout(lot, rest = null) {
   const rows = envelopeOrder(lot);
   const blind = lot.format === 'blind_box';
+  // The bids of nothing that open together, none or two and more. They are the lowest, so they
+  // are the first rows.
+  const zeros = rest === null ? 0 : rows.filter((row) => row.bid === 0).length;
+  const together = zeros > 1 ? zeros : 0;
   // How much longer than the usual pause it takes to look back at what a seat said.
   const look = (seat) => (rest === null ? 0 : clamp(rest[seat] ?? 0, TIMING.gap, TIMING.gapMost) - TIMING.gap);
   // The looks that are taken, on bids above nothing, added up to each envelope.
@@ -100,17 +108,21 @@ export function layout(lot, rest = null) {
   // All the looks, summed in the order of the seats: neither the sum nor its rounding hangs on
   // the bids.
   const looks = rows.map((row) => row.seat).sort((a, b) => a - b).reduce((sum, seat) => sum + look(seat), 0);
-  const usual = TIMING.intro + rows.length * (TIMING.open + TIMING.gap);
-  const verdictAt = usual + added.at(-1);
+  const step = TIMING.open + TIMING.gap;
+  const usual = TIMING.intro + rows.length * step;
+  // When the first of the envelopes that open on their own begins to.
+  const alone = together === 0 ? TIMING.intro : TIMING.intro + TIMING.open + TIMING.zeros;
+  const verdictAt = alone + (rows.length - together) * step + added.at(-1);
   const verdictEnd = usual + looks + TIMING.verdict;
   const revealEnd = blind ? verdictEnd + TIMING.reveal : verdictEnd;
   return {
     rows,
     blind,
+    together,
     verdictAt,
     revealAt: verdictEnd,
     total: revealEnd + TIMING.tail,
-    openStart: (order) => TIMING.intro + order * (TIMING.open + TIMING.gap) + added[order],
+    openStart: (order) => (order < together ? TIMING.intro : alone + (order - together) * step + added[order]),
   };
 }
 
@@ -130,16 +142,18 @@ export function hammerAt(lot, rest) {
  *   envelopes  one per seat in opening order: {seat, order, state: 'sealed'|'opening'|'open',
  *              progress 0..1, bid, status, reason, raw_value, winner, pays}. A closed
  *              envelope shows nothing (bid, status and reason are null).
- *   focus      the seat whose envelope is opening, else null
+ *   focus      the seat whose envelope is opening, else null; null too while several open together
  *   leader     the seat with the highest bid among the open envelopes, else null; once the
  *              hammer has fallen the replay's winner takes over
  *   verdict    null before the hammer; then {unsold, winner, price, payments, rule, blind,
  *              tie_broken, tied, newly_out}, all taken from the replay
  *   reveal     blind box only, from its beat on: {true_value, delta} where delta is price
  *              minus true value, null when the lot was not sold
- *   turn       from the first envelope until the hammer: the envelope opened last, {seat,
- *              kind: 'bid', amount, status, reason, raw_value, left} with `left` the number of
- *              envelopes still closed; else null
+ *   turn       from the first envelope until the hammer: what was opened last, {seat, seats,
+ *              kind: 'bid', amount, status, reason, raw_value, left} with `seats` the seats of
+ *              those envelopes in seat order and `left` the number still closed. For one envelope
+ *              `seats` is [seat] and the rest is its own; for the bids of nothing that open
+ *              together `seat` is null, amount 0, status 'ok', reason and raw_value null. Else null
  * `ctx.trueValue` supplies the true value when the hammer record lacks it, and `ctx.rest` is the
  * rest of the head of this file.
  */
@@ -174,19 +188,23 @@ export function frameAt(lot, t, ctx = {}) {
     if (e.state === 'open' && e.bid > 0 && (top === null || e.bid >= top.bid)) top = e;
   }
   const opening = envelopes.find((e) => e.state === 'opening');
-  const last = envelopes.findLast((e) => e.state !== 'sealed');
-  const turn =
-    hammered || last === undefined
-      ? null
-      : {
-          seat: last.seat,
-          kind: 'bid',
-          amount: last.bid,
-          status: last.status,
-          reason: last.reason,
-          raw_value: last.raw_value,
-          left: envelopes.filter((e) => e.state === 'sealed').length,
-        };
+  const opened = envelopes.filter((e) => e.state !== 'sealed');
+  const last = opened.at(-1);
+  let turn = null;
+  if (!hammered && last !== undefined) {
+    // The envelopes that open together have one turn among them.
+    const shared = last.order < plan.together;
+    turn = {
+      seat: shared ? null : last.seat,
+      seats: shared ? plan.rows.slice(0, plan.together).map((row) => row.seat).sort((a, b) => a - b) : [last.seat],
+      kind: 'bid',
+      amount: shared ? 0 : last.bid,
+      status: shared ? 'ok' : last.status,
+      reason: shared ? null : last.reason,
+      raw_value: shared ? null : last.raw_value,
+      left: envelopes.length - opened.length,
+    };
+  }
 
   const trueValue = hammer.true_value ?? ctx.trueValue ?? null;
   const revealed = plan.blind && at >= plan.revealAt;
@@ -201,7 +219,7 @@ export function frameAt(lot, t, ctx = {}) {
     duration: plan.total,
     phase,
     envelopes,
-    focus: opening?.seat ?? null,
+    focus: opening === undefined || opening.order < plan.together ? null : opening.seat,
     leader: hammered ? verdict.winner : (top?.seat ?? null),
     turn,
     verdict: hammered ? verdict : null,

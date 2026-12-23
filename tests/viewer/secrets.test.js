@@ -156,6 +156,7 @@ function assertTurn(root, model, lot, seat, amount, words, where) {
 test('with each envelope that opens, the panel shows its seat, its bid and what that seat said', () => {
   let opened = 0;
   let whole = 0;
+  let shared = 0;
   for (const [file, model] of published) {
     const { root, stage } = build(model);
     for (const lot of model.lots.filter((l) => isSealedFormat(l.format))) {
@@ -166,14 +167,26 @@ test('with each envelope that opens, the panel shows its seat, its bid and what 
         const where = `${file} lot ${lot.lot} envelope ${order + 1}`;
         stage.update(script.bidStart + plan.openStart(order) + 0.001);
         assert.equal(row.bid, lot.hammer.bids[row.seat], where);
-        assertTurn(root, model, lot, row.seat, row.bid, bidWords(lot, row.seat), where);
-        assert.equal(text(one(root, '.now-count')), STR.now.sealed(plan.rows.length - order - 1), where);
         opened += 1;
+        if (order < plan.together) {
+          // The bids of nothing open together: the panel names them all and no one of them.
+          const seats = plan.rows.slice(0, plan.together).map((r) => r.seat).sort((a, b) => a - b);
+          assert.equal(text(one(root, '.now-lead')), STR.now.zeros(seats.length), where);
+          assert.deepEqual(all(root, '.now-zero').map((el) => text(one(el, '.seat-no'))), seats.map(String), where);
+          assert.equal(all(root, '.now-item.is-current').length, 0, where);
+          assert.ok(pending(one(root, '.now-who')) && pending(one(root, '.now-num')), where);
+          assert.equal(text(one(root, '.now-count')), STR.now.sealed(plan.rows.length - plan.together), where);
+          shared += 1;
+          return;
+        }
+        assertTurn(root, model, lot, row.seat, row.bid, bidWords(lot, row.seat), where);
+        assert.equal(all(root, '.now-zero').length, 0, where);
+        assert.equal(text(one(root, '.now-count')), STR.now.sealed(plan.rows.length - order - 1), where);
         if (row.bid > 0 && row.bid === model.remainingBefore(row.seat, lot.lot)) whole += 1;
       });
     }
   }
-  assert.ok(opened > 300 && whole > 0, `${opened} envelopes, ${whole} with all of the budget`);
+  assert.ok(opened > 300 && whole > 0 && shared > 50, `${opened} envelopes, ${whole} with all of the budget, ${shared} opened together`);
 });
 
 test('with each seat that leaves the English bar, the panel shows it, its price and what it said', () => {

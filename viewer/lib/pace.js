@@ -1,7 +1,8 @@
 // The script of a lot at the reading pace: the beats of lib/script.js with the reading of the
-// lot, the looks back at what a seat said while the bids are shown, and, on the lots that have
-// it, the asking before the bids. The page builds its scripts here, and so does the script that
-// records the pictures of the README, so both show a lot at the same times.
+// lot, the looks back at what a seat said while the bids are shown, the stretch after the hammer
+// that playback jumps over, and, on the lots that have it, the asking before the bids. The page
+// builds its scripts here, and so does the script that records the pictures of the README, so both
+// show a lot at the same times.
 
 import { candidatesOf, guessLotOf } from './guess.js';
 import { glancesOf, readingOf } from './lines.js';
@@ -28,6 +29,7 @@ export function readingScriptOf(model, lot, anim, { lens = true, guessLot = gues
   return buildScript(lot, anim.duration(lot, rest), anim.hammerAt(lot, rest), {
     reading: readingOf(model, lot, Boolean(lens)),
     afterHammer: anim.afterHammer(lot, rest),
+    quiet: anim.quietFrom(lot, rest),
     ask: askSeconds(lot, guessLot),
   });
 }
