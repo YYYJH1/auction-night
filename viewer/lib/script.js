@@ -7,10 +7,12 @@
 //
 // There are two paces. The default one is that of the three-minute version: a beat per line,
 // as long as the length of the line says, within narrow bounds. With `reading` (lib/lines.js)
-// the lot is paced for someone who reads it: a line stays as long as its words need, and the
-// hammer is a moment to stop at. At that pace the lot may also have a beat before the bids in
-// which the audience is asked who will take it (lib/pace.js says which lots do), and playback
-// goes over a stretch after the hammer in which nothing new happens.
+// the lot is paced for someone who reads it: a line stays as long as its words need, the lot card
+// stays longer in the lot where a night watched from its start first meets a word of the card (a
+// lot opened from a link keeps its pace), and the hammer is a moment to stop at. At that pace the
+// lot may also have a beat before the bids in which the audience is asked who will take it
+// (lib/pace.js says which lots do), and playback goes over a stretch after the hammer in which
+// nothing new happens.
 
 import { clamp } from './safe.js';
 
@@ -71,7 +73,7 @@ export function buildScript(lot, bidSeconds, hammerOffset = null, { reading = nu
     beats.push({ kind, start: at, end: at + length, ...extra });
     at += length;
   };
-  push('card', BEATS.card);
+  push('card', reading?.card > 0 ? Math.max(BEATS.card, readSeconds(reading.card)) : BEATS.card);
   lot.talk.forEach((line, index) => {
     const seconds = reading === null ? talkSeconds(line.text) : readSeconds(reading.lines[index]);
     push('talk', seconds, { index, seat: line.seat });
@@ -117,6 +119,15 @@ export function buildScript(lot, bidSeconds, hammerOffset = null, { reading = nu
     if (resumeAt - start > 1e-6) quietAt = start;
   }
   return { beats, duration: at, askAt, bidStart, bidSeconds, hostStart, hasHost, hammerAt, stopAt, resumeAt, quietAt };
+}
+
+/**
+ * The moments before the bids at which the panel takes up something new: the first line of the
+ * talk and the asking, as far as the script has them.
+ */
+export function panelMoments(script) {
+  const first = script.beats.find((beat) => beat.kind === 'talk')?.start ?? null;
+  return [first, script.askAt].filter((at) => at !== null);
 }
 
 /**

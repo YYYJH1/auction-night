@@ -4,7 +4,9 @@
 // result and what one seat wrote in private for the lot (ui/mind.js). When the envelopes of
 // several bids of nothing open together, the panel names those seats instead. The button that
 // takes the page on stays in the same place at the top right, so a viewer can click through
-// without moving.
+// without moving. It is there on the lot card too, which can take a while to read. The word on a
+// line of a pledge made on the lot has a note (ui/note.js). Under the words of a seat, the pledges
+// it made on earlier lots about this one stand as plain lines, except in the three-minute version.
 //
 // The DOM is built once per lot. update() runs every frame and only changes classes, attributes
 // and text. All the lines are there from the start, stacked on one another, so that the longest
@@ -17,6 +19,7 @@ import { bandsOf, judgeGuess, tallyOf } from '../lib/guess.js';
 import { cardsLine, lensFor } from '../lib/lens.js';
 import { brokenPledge, linesOf, termsIn } from '../lib/lines.js';
 import { missionNews } from '../lib/missions.js';
+import { pledgeNote } from '../lib/notes.js';
 import { winnerGain } from '../lib/standings.js';
 import { STR } from '../lib/strings.js';
 import { mountBet } from './bet.js';
@@ -27,15 +30,15 @@ import { renderVerdict } from './verdict.js';
 
 /**
  * Mount the panel of a lot under `parent`.
- * ctx: {model, lens, recap, asks, act, ui}. `recap` is the three-minute version: it has no
- * buttons, no host and nothing written in private, as it never stops and keeps to what was said.
- * `asks` says that this is the lot of the question. `act(action)` sends an action of
- * lib/state.js to the page and may be missing. `ui` outlives the lot and remembers the lot whose
- * stop was explained.
+ * ctx: {model, lens, recap, asks, act, ui, notes}. `recap` is the three-minute version: it has no
+ * buttons that take the page on, no host and nothing written in private, as it never stops and
+ * keeps to what was said. `asks` says that this is the lot of the question. `act(action)` sends an
+ * action of lib/state.js to the page and may be missing. `ui` outlives the lot and remembers the
+ * lot whose stop was explained. `notes` are the notes of the lot (ui/note.js).
  * Returns {root, update, destroy}.
  */
 export function mountNow(doc, parent, lot, ctx) {
-  const { model, lens, recap = false, asks = false, act, ui = {} } = ctx;
+  const { model, lens, recap = false, asks = false, act, ui = {}, notes } = ctx;
   const lines = linesOf(model, lot);
   const quoted = (seat) => `「${model.codename(seat)}」`;
   const button = (className, action, label) => {
@@ -59,8 +62,26 @@ export function mountNow(doc, parent, lot, ctx) {
   const head = h(doc, 'div', { class: 'now-head' }, lead, who, num, all, cards, side);
 
   // ----- what was said: in the talk, and again beside the bid of the seat
-  const items = lines.map((line) => {
-    const pledge = line.pledge === null ? null : pledgeLine(doc, line.pledge);
+  // The first pledge of the lot explains what a pledge is, where pledges come up; the others
+  // only when asked.
+  const leadPledge = lot.talk.findIndex((line) => line.pledge !== null);
+  const items = lines.map((line, index) => {
+    let pledge = null;
+    let note = null;
+    if (line.pledge !== null) {
+      const word = notes.add({
+        id: `note-line-${index}`,
+        word: 'pledge',
+        label: STR.stage.pledgeWord,
+        text: pledgeNote(lot.talk[index].pledge, lot.lot),
+        lead: index === leadPledge,
+      });
+      pledge = pledgeLine(doc, line.pledge, word.button);
+      note = word.note;
+    }
+    // What the seat pledged on earlier lots about this one. Like the line, it takes its place from
+    // the start, so that the panel does not grow.
+    const earlier = recap ? [] : line.earlier.map(({ text, violated }) => ({ ...pledgeLine(doc, text), violated }));
     const el = h(
       doc,
       'li',
@@ -68,8 +89,10 @@ export function mountNow(doc, parent, lot, ctx) {
       h(doc, 'span', { class: 'now-was' }, STR.now.was),
       h(doc, 'p', { class: line.silent ? 'now-line is-silent' : 'now-line' }, line.text),
       pledge?.el,
+      note,
+      earlier.map((past) => past.el),
     );
-    return { el, seat: line.seat, pledge, broken: brokenPledge(model, lot, line.seat) };
+    return { el, seat: line.seat, pledge, broken: brokenPledge(model, lot, line.seat), earlier };
   });
   // The seats whose envelopes of nothing open together stand in the cell of the lines, which keeps
   // its height. Filled when they open: until then the page does not say how many there are.
@@ -90,7 +113,7 @@ export function mountNow(doc, parent, lot, ctx) {
   const result = h(doc, 'ul', { class: 'now-result is-pending' });
   const note = recap ? null : h(doc, 'p', { class: 'now-note is-pending' }, STR.now.note);
   const hammer = h(doc, 'div', { class: 'now-hammer is-pending' }, h(doc, 'div', { class: 'now-outcome' }, verdictBox, facts, result, note));
-  const mind = recap || !lens ? null : mountMind(doc, hammer, lot, { model, act });
+  const mind = recap || !lens ? null : mountMind(doc, hammer, lot, { model, act, notes });
   if (mind !== null) toggle(hammer, 'is-split', true);
   // The line of the host is filled in when its time comes: it was written after the night and
   // says how things went.
@@ -227,7 +250,9 @@ export function mountNow(doc, parent, lot, ctx) {
     const on = turn === null ? said : (items.find((item) => item.seat === turn.seat) ?? null);
     for (const item of items) {
       toggle(item.el, 'is-current', phase !== 'card' && item === on);
-      item.pledge?.broken(phase === 'bid' && item === on && item.broken);
+      const told = phase === 'bid' && item === on;
+      item.pledge?.broken(told && item.broken);
+      for (const past of item.earlier) past.broken(told && past.violated);
     }
     // While a price falls nobody is named, so the seats stay on show instead of a line.
     const falling = phase === 'bid' && bet !== null && lot.format === 'dutch';
@@ -270,14 +295,14 @@ export function mountNow(doc, parent, lot, ctx) {
     }
     fill(count, tally);
     if (next !== null) {
+      // What the talk leads to: a question while one is open, else the bids.
+      const asking = (ask !== null && guess?.status === 'open') || (askAt !== null && shown[lot.lot] === undefined);
+      const onward = asking ? STR.guess.toGuess : STR.now.toBids;
       let label = '';
-      if (phase === 'talk') {
-        // What the button of the last line leads to: a question while one is open, else the bids.
-        const asking = (ask !== null && guess?.status === 'open') || (askAt !== null && shown[lot.lot] === undefined);
-        const last = asking ? STR.guess.toGuess : STR.now.toBids;
-        label = `${speaking + 1 < lines.length ? STR.now.next : last} ›`;
-      } else if (phase === 'bet') label = `${STR.bet.skip} ›`;
-      setText(next, label);
+      if (phase === 'card') label = lines.length > 0 ? STR.now.toTalk : onward;
+      else if (phase === 'talk') label = speaking + 1 < lines.length ? STR.now.next : onward;
+      else if (phase === 'bet') label = STR.bet.skip;
+      setText(next, label === '' ? '' : `${label} ›`);
       toggle(next, 'is-pending', label === '');
     }
     if (go !== null) toggle(go, 'is-pending', hold !== 'hammer');

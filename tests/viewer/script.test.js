@@ -319,17 +319,22 @@ test('switching the lens keeps the beat: the same offset when the beat is as lon
 });
 
 test('what there is to read before the hammer: the public line and the pledge, and the host', () => {
+  const pledge = { target: 2, kind: 'no_bid', amount: null };
+  const lot = { lot: 1, talk: [{ seat: 1, text: ' x y ', pledge: null }, { seat: 2, text: '', pledge }], host: 'h h' };
   const model = {
+    lots: [lot],
     codename: () => 'n',
     thoughts: () => [{ phase: 'sealed', text: 'not this one' }, { phase: 'talk', text: 'a b\u{1F600}' }],
     guess: () => null,
+    pledges: [],
   };
-  const pledge = { target: 2, kind: 'no_bid', amount: null };
-  const lot = { lot: 1, talk: [{ seat: 1, text: ' x y ', pledge: null }, { seat: 2, text: '', pledge }], host: 'h h' };
   const counted = (text) => Array.from(text.replace(/\s/g, '')).length;
   const silent = counted(STR.stage.silent) + counted(STR.stage.pledge(pledge, () => '「n」'));
-  assert.deepEqual(readingOf(model, lot, true), { lines: [2, silent], host: 2 });
-  assert.deepEqual(readingOf(model, lot, false), { lines: [2, silent], host: 0 }, 'what was thought is read later');
+  // The first pledge of the night is in this lot, so its line also counts the note under it. A
+  // lot without a tier or a format has nothing to explain on its card.
+  const lines = [2, silent + counted(STR.notes.pledgeAny)];
+  assert.deepEqual(readingOf(model, lot, true), { lines, host: 2, card: 0 });
+  assert.deepEqual(readingOf(model, lot, false), { lines, host: 0, card: 0 }, 'what was thought is read later');
   assert.equal(readingOf(model, { ...lot, host: null }, true).host, 0);
-  assert.deepEqual(glancesOf(model, lot), { 1: 2 / READING.glance, 2: silent / READING.glance });
+  assert.deepEqual(glancesOf(model, lot), { 1: 2 / READING.glance, 2: silent / READING.glance }, 'a second look has no note');
 });

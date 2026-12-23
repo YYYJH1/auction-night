@@ -3,7 +3,10 @@
   AI Auction Night: replay viewer (static page, no build step, no dependencies).
 
   What it does
-    Plays one night from one replay.json file (schema auction-night/replay@1). Five parts, as
+    Plays one night from one replay.json file (schema auction-night/replay@1). The top bar calls
+    a night of a season by the number of the season and of the night in it, the demo night by a
+    name of its own, and any other night by its id. The pointer that rests on the name shows the
+    id, the season, the deck and the rotation, as far as the replay says them. Five parts, as
     links in the top bar:
       lots           the lots one by one: the lot that is playing on the stage, the public chat,
                      a bid animation for each format (sealed envelopes, the English price bar,
@@ -13,6 +16,19 @@
                      plans, inner monologues, and the reference numbers that depend on them.
                      A seat card shows the value and the money left; the rest of what the seat
                      knew opens from a button on the card.
+                     A tier, an auction format, a pledge and a reading of another purse have one
+                     line that says what they mean for the lot on show. It comes up beside them in
+                     the lot where the viewer first meets the word, and the word itself, a button,
+                     brings it back. It is met again after a reload or in another night. A pledge
+                     made on an earlier lot stands again under the line of the seat in the lot it
+                     is about, without a note. On a page of one column (860 px wide or less) the
+                     explanations on the lot card fold away when the talk begins, so that the panel
+                     sits higher, and come back when the time is taken back before it. One that
+                     the viewer opened stays, and so do all of them in a lot that was entered
+                     finished or half way, whose card the viewer has not had on the screen, and in
+                     a lot where one of them comes up that the pace gave no time to read, as when a
+                     viewer goes ahead and meets a word of an earlier lot. Those in the panel and
+                     in the three-minute version are not touched.
                      With the lens on, the running earnings of every seat stand beside the lot
                      card (below the panel on a narrow screen): what the things it won are worth
                      to it, less what it paid. A blind box counts once it has been opened.
@@ -25,9 +41,20 @@
                      of another purse, the exit price of the winner of an English lot, the prices
                      of a Dutch one) comes into the page only when the hammer of that lot has
                      fallen. The pace is that of a reader, who can read about nine characters a
-                     second at normal speed. The page stops at each hammer until told to go on;
-                     the switch in the bar turns that off. Either way playback goes over the
+                     second at normal speed, and the lot card waits longer in the lot where a
+                     night watched from its start first meets a word of the card. A lot opened
+                     from a link keeps its pace. The page stops at each hammer until told to go
+                     on; the switch in the bar turns that off. Either way playback goes over the
                      stretch after a hammer in which nothing new happens.
+                     The page scrolls the panel into view by itself at a stop, and when playing on
+                     or a button of the panel reaches the talk or the asking; coming to the talk or
+                     the asking by dragging the bar or changing the lot does not. A viewer who has
+                     scrolled below the bids is left there. A viewer who scrolls up by hand, by the
+                     wheel, a finger or a key, is not scrolled by the page again in that lot, at a
+                     stop or for the ranking; from the next lot on the page does it again. Scrolling
+                     down does not count: on a phone the picture of the bids, with the rising price
+                     of an English lot, is below the panel, and the page brings the result back at
+                     the hammer.
                      At the last blind box that was sold it stops before the envelopes open and
                      asks who will win it and at what price. The lens is shut on that lot until
                      the question is answered or skipped. What the viewer picks, here or on the
@@ -82,14 +109,14 @@
                   pace, playback state, what the audience picks, addresses, the hole-card lens,
                   the overlay numbers, the running earnings and the ranking, the missions that a
                   lot settled, the awards, the highlights, the findings, the review, the plan of
-                  the three-minute version
+                  the three-minute version, the words that are explained where they come up
     anim/         bid animations: frameAt(lot, t) is pure, the *_view.js files draw frames
     ui/           DOM pieces: stage, the panel of what is going on now with the pick of the
                   audience, the question card and the thoughts after the hammer in it, seats,
                   chat, lot list, verdict, overlay and glossary, the running earnings, the
                   ranking of the night, the links of the parts, the awards page with the
                   findings, the highlights page, the review page and the card of predictions,
-                  the gate, the recap caption
+                  the gate, the recap caption, a word with its note
     style.css     all styling, with the layout for phones at the end
 -->
 <html lang="zh-CN">

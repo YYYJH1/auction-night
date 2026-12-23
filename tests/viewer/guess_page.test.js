@@ -672,8 +672,8 @@ test('the stop on the question brings the panel into view, once', () =>
     panel(page).scrollIntoView = (how) => calls.push(how);
     for (let i = 0; i < 4000 && page.pendingFrames > 0; i += 1) page.frame(250);
     assert.equal(hold(page), 'guess');
-    assert.equal(calls.length, 1);
+    assert.equal(calls.length, 2, 'the first line of the talk, then the stop');
     tap(qa(page, '.band')[1]);
     drag(page, 1000);
-    assert.equal(calls.length, 1);
+    assert.equal(calls.length, 2);
   }));

@@ -1,15 +1,18 @@
 // After the hammer the panel shows what one seat wrote in private for the lot: what it said
-// aloud and what it thought then, what it read of another seat's purse, and what it thought when
-// it bid. One seat at a time, the winner first; the viewer picks another one below. Before the
-// hammer the block holds none of those words: they are put in when it falls and taken out again
-// when the clock is dragged back.
+// aloud, with its pledges about the lot, those from earlier lots included, and what it thought
+// then, what it read of another seat's purse, and what it thought when it bid. One seat at a time,
+// the winner first; the viewer picks another one below. Before the hammer the block holds none of
+// those words: they are put in when it falls and taken out again when the clock is dragged back.
+// The word on a pledge made on the lot and the one on a reading of a purse have a note
+// (ui/note.js); that on the reading comes up the first time such a reading is on show.
 
 import { envelopeOrder } from '../anim/envelopes.js';
 import { verdictOf } from '../anim/verdict.js';
 import { clear, h, setAttr, setText, toggle } from '../lib/dom.js';
 import { isSealedFormat } from '../lib/format.js';
 import { wholeThought } from '../lib/lens.js';
-import { BID_PHASES, brokenPledge } from '../lib/lines.js';
+import { BID_PHASES, brokenPledge, earlierPledges } from '../lib/lines.js';
+import { pledgeNote, readingNote } from '../lib/notes.js';
 import { MUTED_REASON } from '../lib/replay.js';
 import { STR } from '../lib/strings.js';
 import { pledgeLine } from './pledge.js';
@@ -59,13 +62,14 @@ function amountText(lot, bid) {
 
 /**
  * Mount the block of a lot under `parent`, or return null when no seat wrote a monologue for it.
- * ctx: {model, act}; act(action) sends an action of lib/state.js to the page and may be missing.
+ * ctx: {model, act, notes}; act(action) sends an action of lib/state.js to the page and may be
+ * missing, and `notes` are the notes of the lot (ui/note.js).
  * update({verdict, picked}) puts in the words of the seat `picked` (null or a seat that wrote
  * nothing: the first one) once `verdict` is there, and takes them out again when it is not.
  * Returns {root, update}.
  */
 export function mountMind(doc, parent, lot, ctx) {
-  const { model, act } = ctx;
+  const { model, act, notes } = ctx;
   const seats = mindSeats(model, lot);
   if (seats.length === 0) return null;
   const bids = lastBids(lot);
@@ -123,13 +127,31 @@ export function mountMind(doc, parent, lot, ctx) {
     setText(all, whole ? STR.now.all : '');
     toggle(all, 'is-pending', !whole);
     if (line !== null) {
-      const pledge = line.pledge === null ? null : pledgeLine(doc, STR.stage.pledge(line.pledge, quoted));
-      pledge?.broken(brokenPledge(model, lot, seat));
+      let pledge = null;
+      let note = null;
+      if (line.pledge !== null) {
+        // What was said is said again here, so the note on a pledge waits to be asked for.
+        const word = notes.add({ id: 'note-said', word: 'pledge', label: STR.stage.pledgeWord, text: pledgeNote(line.pledge, lot.lot), lead: false });
+        pledge = pledgeLine(doc, STR.stage.pledge(line.pledge, quoted), word.button);
+        pledge.broken(brokenPledge(model, lot, seat));
+        note = word.note;
+      }
+      // What it pledged on earlier lots about this one, told at once as kept or broken.
+      const earlier = earlierPledges(model, lot, seat).map(({ text, violated }) => {
+        const past = pledgeLine(doc, text);
+        past.broken(violated);
+        return past.el;
+      });
       const silent = line.text === '';
-      row(STR.mind.said, h(doc, 'p', { class: silent ? 'mind-line is-silent' : 'mind-line' }, silent ? STR.stage.silent : line.text), pledge?.el);
+      row(STR.mind.said, h(doc, 'p', { class: silent ? 'mind-line is-silent' : 'mind-line' }, silent ? STR.stage.silent : line.text), pledge?.el, note, earlier);
     }
     if (talked !== null) row(STR.mind.thought, wholeThought(talked.text));
-    if (guess !== null) row(STR.mind.read, STR.lens.reading(guess.target, quoted(guess.target), guess.guess, guess.truth));
+    if (guess !== null) {
+      // A reading is met when it is first put on show, which is after a hammer.
+      notes.meet(['reading']);
+      const word = notes.add({ id: 'note-read', word: 'reading', label: STR.mind.read, text: readingNote(guess) });
+      row(word.button, STR.lens.reading(guess.target, quoted(guess.target), guess.guess, guess.truth), word.note);
+    }
     // The first monologue of the bidding; the later ones are in the public channel.
     if (bidding.length > 0) row(STR.lens.phases[bidding[0].phase] ?? STR.lens.phases.unknown, wholeThought(bidding[0].text));
     setText(more, bidding.length > 1 ? STR.mind.more(bidding.length - 1) : '');

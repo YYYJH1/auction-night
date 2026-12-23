@@ -3,6 +3,8 @@
 // FORMAT_TITLES must agree with the Chinese titles of the mechanism definitions. A test in
 // the Python suite compares the two, so edit the table and the definitions together.
 
+import { STR } from './strings.js';
+
 export const FORMAT_KEYS = Object.freeze([
   'english',
   'dutch',
@@ -121,4 +123,29 @@ export function seatInfo(seat, configured = (model) => ` (${model})`) {
   if (mode) parts.push(mode);
   if (seat.persona) parts.push(seat.persona);
   return parts.join(' \u00B7 ');
+}
+
+/**
+ * The name of a night for a reader and the tags it is filed under, {name, filed}. `night` is the
+ * night of the model (lib/replay.js). The name is the one the home page calls it by, else the
+ * season and the number of the night in it, else its id. `filed` holds the id, and the season, the
+ * deck and the rotation as far as the replay says them.
+ */
+export function nightName(night) {
+  const filed = [STR.night.id(night.id)];
+  if (night.season_id) filed.push(STR.night.season(night.season_id));
+  if (night.deck_id) filed.push(STR.night.deck(night.deck_id));
+  if (night.rotation !== null) filed.push(STR.night.rotation(night.rotation + 1));
+  return { name: plainName(night), filed: STR.night.filed(filed) };
+}
+
+function plainName({ id, season_id: season, deck_id: deck, rotation }) {
+  if (Object.hasOwn(STR.night.names, id)) return STR.night.names[id];
+  const seasonNo = /^s(\d+)$/.exec(season ?? '')?.[1];
+  const deckNo = Number(/^d(\d+)$/.exec(deck ?? '')?.[1]);
+  // A deck has one rotation for each model seat, played one night after another, deck after deck.
+  // The count here is that of six model seats.
+  const night = (deckNo - 1) * 6 + rotation + 1;
+  const counted = seasonNo !== undefined && deckNo >= 1 && Number.isInteger(rotation) && rotation >= 0 && rotation <= 5;
+  return counted && Number.isSafeInteger(night) ? STR.night.numbered(seasonNo.replace(/^0+(?=\d)/, ''), night) : id;
 }

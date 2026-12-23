@@ -76,7 +76,7 @@ test('the head of each phase holds what that phase needs, the main button last o
     stage.update(t, options);
     return headParts(root);
   };
-  assert.deepEqual(at(0), ['now-lead']);
+  assert.deepEqual(at(0), ['now-lead', 'now-next'], 'on the lot card too');
   assert.deepEqual(at(talkBeats(script)[0].start), ['now-who', 'now-cards', 'now-count', 'now-next']);
   assert.deepEqual(at(script.askAt), ['now-lead', 'now-next']);
   assert.deepEqual(at(script.askAt, { bets: { 2: 3 }, shown: { 2: 'hammer' } }), ['now-lead', 'now-count', 'now-next'], 'once a pick counts');

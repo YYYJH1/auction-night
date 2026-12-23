@@ -14,7 +14,7 @@ const CLAIM_TOPICS = Object.freeze({
 });
 
 export const STR = Object.freeze({
-  documentTitle: (nightId) => `${nightId} · AI 拍卖之夜`,
+  documentTitle: (name) => `${name} · AI 拍卖之夜`,
 
   welcome: Object.freeze({
     title: '打开一场回放',
@@ -23,6 +23,12 @@ export const STR = Object.freeze({
   }),
   loading: '正在载入回放…',
   night: Object.freeze({
+    // A night that the home page and the README call by a name of its own.
+    names: Object.freeze({ 'trial-d01-r1': '演示夜' }),
+    numbered: (season, night) => `第 ${season} 季第 ${night} 夜`,
+    // Under what the night is filed: for the pointer that rests on its name.
+    filed: (parts) => parts.join('，'),
+    id: (id) => `夜号 ${id}`,
     season: (id) => `赛季 ${id}`,
     deck: (id) => `牌组 ${id}`,
     rotation: (n) => `第 ${n} 轮座`,
@@ -67,6 +73,7 @@ export const STR = Object.freeze({
     count: (k, n) => `第 ${k} / ${n} 句`,
     next: '下一句',
     toBids: '看出价',
+    toTalk: '听发言',
     soon: '开拍前，每个座位说一句话。',
     bidding: '正在出价。',
     go: '继续',
@@ -104,6 +111,26 @@ export const STR = Object.freeze({
     exit: (n) => `退出价 ${n}`,
     grab: (n) => `出手价 ${n}`,
     more: (n) => `改价时还有 ${n} 段独白，全文在下面的公开频道里。`,
+  }),
+
+  // What a word means for the lot on show, one line beside it when it comes up for the first time
+  // (lib/notes.js). The glossary defines the figures; these say what to make of the lot. A sentence
+  // or two each: whoever opens another night, or loads the page again, reads them again.
+  notes: Object.freeze({
+    tier: (t) => `每个人给这件的估值都在 0 到 ${t} 之间，成交价超过 ${t}，谁买都亏。`,
+    tierBox: (t) => `箱子里值多少，开箱才知道，可能比 ${t} 低很多，也可能高很多。`,
+    formats: Object.freeze({
+      sealed_first: '出价最高的人拿走，写多少付多少，照估值写就一分不赚。',
+      sealed_second: '出价最高的人拿走，付的却是第二名写的价。',
+      all_pay: '出价最高的人拿走，没拍到的人也要付自己写的价。',
+      blind_box: '出价最高的人拿走，付第二名写的价。每人只拿到一个不太准的鉴定价，偏高的人最容易买贵。',
+      english: '价格一路往上涨，退得只剩一个人时停住，他按这个价买下。',
+      dutch: '价格从高往低一档一档降，先降到谁写的价，谁就按这一档买走，两人同档就抽签。',
+    }),
+    pledge: '这是当着全场许下的，反悔也不受罚，落槌时就知道他守没守。',
+    pledgeLater: (lot) => `这是当着全场许下的，反悔也不受罚，到第 ${lot} 件才知道他守没守。`,
+    pledgeAny: '这是当着全场许下的，反悔也不受罚。',
+    reading: (miss) => `开拍前每个模型要猜一个对手还剩多少钱${miss === null ? '' : miss === 0 ? '，他这次正好猜中' : `，他这次差了 ${miss}`}。`,
   }),
 
   // The question the audience is asked about one lot of a night, and how it came out.
@@ -200,12 +227,16 @@ export const STR = Object.freeze({
     won: '拍得本件',
     configured: (model) => `（配置：${model}）`,
     kinds: Object.freeze({ llm: '模型', mock: '脚本', bot: '规则机器人', human: '真人', unknown: '未知' }),
+    // The word that every line of a pledge begins with. Where it has a note it is a button.
+    pledgeWord: '誓约',
     pledge: (p, nameOf) => {
       if (p.kind === 'no_bid') return `誓约：第 ${p.lot ?? '?'} 件不出价`;
       if (p.kind === 'max_bid') return `誓约：第 ${p.lot ?? '?'} 件出价不超过 ${p.amount ?? '?'}`;
       if (p.kind === 'let_win') return `誓约：让 ${p.to ?? '?'} 号${p.to ? nameOf(p.to) : ''}拿下第 ${p.lot ?? '?'} 件`;
       return '誓约';
     },
+    // A pledge made on an earlier lot, on the line of the seat in the lot that it is about.
+    earlierPledge: (lot, words) => `第 ${lot} 件许下的${words}`,
   }),
 
   views: Object.freeze({

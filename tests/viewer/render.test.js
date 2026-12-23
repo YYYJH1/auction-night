@@ -562,8 +562,15 @@ const ALLOWED_ATTRIBUTES = new Set([
   // button that takes the choice waits for one
   'aria-labelledby', 'aria-pressed', 'disabled',
 ]);
-// The only hover hints on a lot are the meanings of the glossary terms, which are constants.
+// The only hover hints on a lot are the meanings of the glossary terms, which are constants, and
+// the sentences of the words with a note (NOTE_HINTS).
 const HINTS = new Set(STR.glossary.map((item) => item.text));
+
+// A word with a note has the sentence of the note as its hint (lib/notes.js). The numbers in a
+// sentence differ from lot to lot, so a sentence is compared with every number read as 0.
+const shapeOf = (text) => text.replace(/\d+/g, '0');
+const { formats, pledge, pledgeAny, pledgeLater, reading, tier, tierBox } = STR.notes;
+const NOTE_HINTS = new Set([tier(0), tierBox(0), ...Object.values(formats), pledge, pledgeLater(0), pledgeAny, reading(0), reading(1), reading(null)].map(shapeOf));
 
 function assertInert(root, label) {
   for (const tag of tagNames(root)) assert.ok(ALLOWED_TAGS.has(tag), `${label}: unexpected element <${tag}>`);
@@ -574,9 +581,9 @@ function assertInert(root, label) {
     if (name === 'data-seat') assert.match(value, /^[1-8]$/, label);
     if (name === 'data-term') assert.match(value, /^[a-z-]+$/, label);
     if (name === 'type') assert.equal(value, 'button', label);
-    if (name === 'id') assert.match(value, /^(?:glossary|guess-who|guess-price|hole-[1-8])$/, label);
+    if (name === 'id') assert.match(value, /^(?:glossary|guess-who|guess-price|hole-[1-8]|note-(?:tier|format|said|read|line-\d+))$/, label);
     if (name === 'scope') assert.match(value, /^(?:col|row)$/, label);
-    if (name === 'title') assert.ok(HINTS.has(value), `${label}: a hover hint that is not a glossary text: ${value}`);
+    if (name === 'title') assert.ok(HINTS.has(value) || NOTE_HINTS.has(shapeOf(value)), `${label}: a hover hint that is not one of the page's own: ${value}`);
     if (name === 'tabindex') assert.equal(value, '-1', label);
   }
   const markup = serialize(root);

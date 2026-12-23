@@ -1,17 +1,21 @@
 // What the panel shows after the hammer of what one seat wrote in private (ui/mind.js), the tag
-// of a pledge that was broken, and the words that go with monologues and ties.
+// of a pledge that was broken, the pledges of earlier lots about the lot on show, and the words
+// that go with monologues and ties.
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { envelopeOrder, layout } from '../../viewer/anim/envelopes.js';
+import { animationFor } from '../../viewer/anim/index.js';
 import { wholeThought } from '../../viewer/lib/lens.js';
-import { brokenPledge, glancesOf } from '../../viewer/lib/lines.js';
+import { brokenPledge, earlierPledges, glancesOf } from '../../viewer/lib/lines.js';
+import { readingScriptOf } from '../../viewer/lib/pace.js';
 import { indexReplay } from '../../viewer/lib/replay.js';
+import { READING } from '../../viewer/lib/script.js';
 import { STR } from '../../viewer/lib/strings.js';
 import { createStage } from '../../viewer/ui/stage.js';
 import { withPage } from './app_harness.js';
-import { FakeDocument } from './fake_dom.js';
+import { FakeDocument, serialize } from './fake_dom.js';
 import { CLOCKS, fixture, loadFixture, loadNight, modelOf, NIGHTS, SEALED } from './helpers.js';
 
 const sealed = modelOf(SEALED);
@@ -55,7 +59,8 @@ test('after the hammer one seat at a time, the winner first, with what it said, 
   assert.deepEqual(rows(mind()), [
     [STR.mind.said, line.text],
     [STR.mind.thought, wholeThought(thought(sealed, 1, 4, 'talk'))],
-    [STR.mind.read, STR.lens.reading(reading.target, quoted(sealed, reading.target), reading.guess, reading.truth)],
+    // The first reading on show has its sentence under it (lib/notes.js).
+    [STR.mind.read, STR.lens.reading(reading.target, quoted(sealed, reading.target), reading.guess, reading.truth) + STR.notes.reading(Math.abs(reading.guess - reading.truth))],
     [STR.lens.phases.sealed, wholeThought(thought(sealed, 1, 4, 'sealed'))],
   ]);
   assert.ok(pending(one(mind(), '.mind-more')), 'one monologue of the bidding');
@@ -208,6 +213,113 @@ test('the panel tags a broken pledge beside the bid, and never before', () => {
   assert.equal(all(root, '.now-mind .pledge-broken').length, 0, 'seat 5 made no pledge');
   stage.update(script.hammerAt - 0.01);
   assert.equal(all(root, '.chat .pledge-broken, .now-mind .pledge-broken').length, 0, 'dragged back');
+});
+
+// Of the seven nights only round 0 has a pledge about a later lot: on lot 1 seat 1 gave its word
+// not to bid on lot 3, and it bid 120 there.
+const r0 = nights[1][1];
+const EARLIER = '第 1 件许下的誓约：第 3 件不出价';
+
+/** A lot drawn at the reading pace, with what there is to look at in it. */
+function drawn(model, lotNo, options) {
+  const doc = new FakeDocument();
+  const root = doc.createElement('main');
+  const stage = createStage(doc, root, model);
+  stage.render(lotNo, true, options);
+  const item = (seat) => all(root, '.now-item')[model.lot(lotNo).talk.findIndex((line) => line.seat === seat)];
+  return { root, stage, item, lines: (el) => all(el, 'p.pledge').map(text) };
+}
+
+test('a pledge of an earlier lot about this one stands again on the line of its seat, in the panel', () => {
+  const lot = r0.lot(3);
+  assert.deepEqual(earlierPledges(r0, lot, 1), [{ text: EARLIER, violated: true }]);
+  const { root, stage, item, lines } = drawn(r0, 3);
+  const script = stage.scriptOf(3, true);
+  const tags = () => all(root, '.pledge-broken').map(text);
+
+  // It is in the line from the start, where the stacked lines take their height, and nowhere else.
+  stage.update(0);
+  assert.deepEqual(lines(item(1)), [EARLIER]);
+  assert.equal(all(root, '.now-item p.pledge').filter((el) => text(el).includes('件许下的')).length, 1);
+  assert.equal(all(item(1), '.term, .note').length, 0, 'the word is not a button and has no note');
+  for (const beat of script.beats.filter((b) => b.kind === 'talk')) {
+    stage.update(beat.start + 0.01);
+    assert.deepEqual(tags(), [], `seat ${beat.seat} speaks: the breach is still to come`);
+  }
+  assert.ok(glancesOf(r0, lot)[1] > glancesOf({ ...r0, pledges: [] }, lot)[1], 'the look back takes it in');
+  assert.equal(glancesOf(r0, lot)[1], Array.from(`${lot.talk.find((t) => t.seat === 1).text}${EARLIER}`.replace(/\s/g, '')).length / READING.glance);
+
+  // The tag comes with the envelope of the seat, as that of a pledge of the lot does.
+  const plan = layout(lot, glancesOf(r0, lot));
+  stage.update(script.bidStart + 0.001);
+  assert.deepEqual(tags(), [], 'before the first envelope');
+  envelopeOrder(lot).forEach((row, order) => {
+    stage.update(script.bidStart + plan.openStart(order) + 0.001);
+    assert.deepEqual(tags(), row.seat === 1 ? [STR.stage.broken] : [], `envelope of seat ${row.seat}`);
+    if (row.seat === 1) assert.deepEqual(lines(item(1)), [`${EARLIER}${STR.stage.broken}`]);
+    assert.ok(!all(root, '.chat p').some((el) => text(el).includes('件许下的')), 'the public channel does not say it again');
+  });
+
+  // The three-minute version keeps to what it shows.
+  const recap = drawn(r0, 3, { recap: true });
+  for (let t = 0; t < recap.stage.recapScriptOf(3).duration; t += 0.2) {
+    recap.stage.update(t);
+    assert.ok(!serialize(recap.root).includes('件许下的'), `${t}`);
+  }
+});
+
+test('after the hammer the pledges of earlier lots stand under what the seat said, tagged when broken', () => {
+  const { sent, stage, end, mind, root } = hammered(r0, 3);
+  assert.equal(speaker(mind()), 2, 'the highest bid of a seat that wrote something');
+  assert.equal(all(mind(), 'p.pledge').length, 0, 'seat 2 made none');
+  stage.update(end, { mind: 1 });
+  const said = all(mind(), 'dd')[all(mind(), 'dt').map(text).indexOf(STR.mind.said)];
+  assert.deepEqual(all(said, 'p.pledge').map(text), [`${EARLIER}${STR.stage.broken}`]);
+  assert.equal(all(said, '.term, .note').length, 0, 'the word is not a button and has no note');
+  assert.equal(all(root, '.now-item .pledge-broken').length, 0);
+  stage.update(stage.scriptOf(3, true).hammerAt - 0.01);
+  assert.equal(all(mind(), 'p.pledge').length, 0, 'dragged back');
+  assert.deepEqual(sent, []);
+});
+
+test('several such pledges stand in the order they were made, and a kept one has no tag', () => {
+  const raw = loadNight(NIGHTS[1]);
+  const made = (seq, lot, pledge, outcome) => ({ seq, lot, seat: 1, pledge: { amount: null, to: null, ...pledge }, outcome });
+  // A kept one, made later and listed first, and one about another lot.
+  raw.pledges.unshift(made(100, 2, { kind: 'max_bid', lot: 3, amount: 200 }, 'kept'), made(101, 2, { kind: 'no_bid', lot: 4 }, 'violated'));
+  const model = indexReplay(raw);
+  const kept = '第 2 件许下的誓约：第 3 件出价不超过 200';
+  assert.deepEqual(earlierPledges(model, model.lot(3), 1), [
+    { text: EARLIER, violated: true },
+    { text: kept, violated: false },
+  ]);
+  assert.deepEqual(earlierPledges(model, model.lot(3), 2), [], 'another seat');
+  assert.deepEqual(earlierPledges(model, model.lot(2), 1), [], 'a lot that it was made on or before');
+
+  const { stage, item, lines } = drawn(model, 3);
+  const script = stage.scriptOf(3, true);
+  const order = envelopeOrder(model.lot(3)).findIndex((row) => row.seat === 1);
+  stage.update(script.bidStart + layout(model.lot(3), glancesOf(model, model.lot(3))).openStart(order) + 0.001);
+  assert.deepEqual(lines(item(1)), [`${EARLIER}${STR.stage.broken}`, kept]);
+  stage.update(stage.durationOf(3, true), { mind: 1 });
+  assert.deepEqual(lines(one(item(1).parentNode.parentNode, '.now-mind')), [`${EARLIER}${STR.stage.broken}`, kept]);
+});
+
+test('a lot without a pledge from before has no further line and keeps every one of its times', () => {
+  for (const [path, model] of nights) {
+    const without = { ...model, pledges: [] };
+    for (const lot of model.lots) {
+      const has = model === r0 && lot.lot === 3;
+      const where = `${path} lot ${lot.lot}`;
+      assert.deepEqual(model.seatNos.filter((seat) => earlierPledges(model, lot, seat).length > 0), has ? [1] : [], where);
+      for (const lens of [true, false]) {
+        const anim = animationFor(lot.format);
+        const [now, before] = [model, without].map((m) => readingScriptOf(m, lot, anim, { lens }));
+        if (!has) assert.deepEqual(now, before, where);
+        else assert.ok(now.duration > before.duration, `${where}: the line of seat 1 takes longer to read`);
+      }
+    }
+  }
 });
 
 // ------------------------------------------------------------------------- the wordings

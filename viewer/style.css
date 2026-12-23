@@ -378,10 +378,14 @@ a.lot-link:hover {
 
 /* -------------------------------------------------------------------------- the lot card */
 
+/* The notes of the card (.lot-notes) stand beside the title where there is room, and take a row of
+   their own under it where there is not. */
 .lot-card {
   display: flex;
+  flex-wrap: wrap;
+  align-content: center;
   align-items: center;
-  gap: 18px;
+  gap: 10px 18px;
   padding: 16px 20px;
   background: linear-gradient(135deg, var(--panel), var(--panel-2));
   border: 1px solid var(--line);
@@ -391,6 +395,20 @@ a.lot-link:hover {
 .lot-emoji {
   font-size: 56px;
   line-height: 1;
+}
+
+/* The title stays in the row of the emoji: on a card too narrow for 180 px beside it, the basis of
+   the title gives way (110 px is more than the emoji and its gap take). Where the notes stand
+   beside the title they get the larger share of what is left, so that they take no more lines
+   than the card has room for. */
+.lot-main {
+  flex: 1 1 min(180px, 100% - 110px);
+  min-width: 0;
+}
+
+.lot-notes {
+  flex: 2 1 200px;
+  min-width: 0;
 }
 
 .lot-count {
@@ -425,6 +443,46 @@ a.lot-link:hover {
 .chip-format {
   border-color: var(--accent);
   color: var(--accent);
+}
+
+/* A label with a note is a button that keeps the look of a label, with a dotted line under its
+   words (button.term). */
+button.chip.term {
+  padding: 1px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+button.chip.chip-format.term {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+button.chip.term:focus-visible {
+  border-radius: 999px;
+}
+
+/* -------------------------------------------------------------------------- what a word means */
+
+/* The line under or beside a word that says what it means for the lot on show (ui/note.js). */
+.note {
+  margin: 4px 0 0;
+  color: var(--ink);
+  font-size: 13.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.lot-notes .note {
+  margin: 0;
+}
+
+.lot-notes .note + .note {
+  margin-top: 4px;
 }
 
 .lot-blurb {
@@ -3159,6 +3217,56 @@ html {
     min-width: 44px;
     min-height: 44px;
     padding: 0 4px;
+  }
+
+  /* A word with a note takes a finger's 44 px without making its row taller: the margins take back
+     what is above and below the words, and rows of labels are set far enough apart for their
+     buttons not to meet. The label of the card draws its chip inside the button. */
+  .chips {
+    row-gap: 20px;
+  }
+
+  button.chip.term {
+    position: relative;
+    z-index: 0;
+    margin: -10px 0;
+    padding: 0 10px;
+    border: 0;
+    background: none;
+  }
+
+  button.chip.term::before {
+    position: absolute;
+    z-index: -1;
+    inset: 10px 0;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--panel);
+    content: '';
+  }
+
+  button.chip.chip-format.term::before {
+    border-color: var(--accent);
+  }
+
+  /* In a line of text the side margins leave the two characters of the word as wide as they are,
+     so that the colon follows them. */
+  .pledge button.term {
+    margin: -12px calc(1em - 22px);
+  }
+
+  /* In the block of thoughts the next row can begin with a button, so the word of a pledge reaches
+     up into the line that was said, and the word of a reading stands at the top of its own. */
+  .mind-list .pledge button.term {
+    align-items: flex-end;
+    margin: -22px calc(1em - 22px) -2px;
+  }
+
+  /* A label of that block stays in line with the labels above and below it. */
+  .mind-list dt button.term {
+    align-items: flex-start;
+    justify-content: flex-start;
+    padding: 0;
   }
 
   .ov-table thead th {

@@ -18,7 +18,9 @@
 //
 // The lots are paced for reading (lib/script.js) and stop at the hammer until told to go on; the
 // recap keeps its own pace and never stops. The clock runs while the state says it is moving
-// (isMoving), so a stop asks for no frames.
+// (isMoving), so a stop asks for no frames. The page brings the panel into view by itself at a
+// stop, and when playing on or a button of the panel reaches the talk or the asking, unless the
+// viewer has scrolled up by hand in that lot (followHand).
 //
 // Before the bids of a lot the audience may pick who will take it, and one lot of the night asks
 // how it will end on a card of its own (lib/guess.js, lib/state.js). While that question is open
@@ -27,13 +29,15 @@
 
 import { clear, h, setAttr, setText } from './lib/dom.js';
 import { createClock } from './lib/clock.js';
-import { clock } from './lib/format.js';
+import { clock, nightName } from './lib/format.js';
 import { guessLotOf, tallyOf } from './lib/guess.js';
 import { linkTarget } from './lib/highlights.js';
 import { fetchReplayText, parseReplay, readFileText, ReplayError } from './lib/load.js';
+import { ONE_COLUMN } from './lib/notes.js';
 import { planRecap, recapAt, segmentStart } from './lib/recap.js';
 import { formatHash, formatMomentHash, formatPageHash, PAGES, parseHash, replayParam } from './lib/route.js';
 import { cleanLine } from './lib/safe.js';
+import { panelMoments } from './lib/script.js';
 import { rankingOf } from './lib/standings.js';
 import { initialState, isAsking, isMoving, lensShown, reduce, SPEEDS } from './lib/state.js';
 import { STR } from './lib/strings.js';
@@ -74,7 +78,10 @@ const els = {
   page: byId('page'),
 };
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const oneColumn = window.matchMedia(ONE_COLUMN);
 const speedButtons = [];
+const UP_KEYS = new Set(['PageUp', 'Home', 'ArrowUp']); // the keys that scroll a window up
+const SWIPE = 10; // a finger scrolls once it has gone more than this many pixels
 
 // session: {model, stage, lotList, views, ctx, visited, recap: {plan, ctx, bar}, ui}
 // state is the playback of the lots, recapState the playback of the recap.
@@ -83,6 +90,7 @@ let state = null;
 let recapState = null;
 let view = 'lots';
 let revealed = false; // the spoiler gate of the highlights and of the review is open
+let scrolledUp = false; // the viewer has scrolled up in the lot on show (followHand)
 let shownRecap = null; // {index, lens}: what the stage shows while the recap plays
 let latestLoad = 0;
 
@@ -181,6 +189,45 @@ function initControls() {
   });
 }
 
+/**
+ * Notice that the viewer scrolls up by hand in the lots: with the wheel, with a finger that goes
+ * down, or with a key. For the rest of that lot the page does not scroll by itself (ui/stage.js).
+ * Going down does not count: the picture of the bids, with the rising price of an English lot, is
+ * below the panel, where a phone has to be scrolled down to see it, and the result is to be
+ * brought back at the hammer.
+ * A scroll event would not say whose move it was: the window also moves when the notes fold away
+ * and when the page brings the panel into view.
+ */
+function followHand() {
+  const mark = () => {
+    if (view === 'lots') scrolledUp = true;
+  };
+  const listen = (type, fn) => doc.addEventListener(type, fn, { passive: true });
+  let highest = null; // {x, y}: the highest point that a finger, alone on the screen, has been to
+  listen('wheel', (event) => {
+    // With Ctrl the wheel zooms, with Shift it goes sideways, and so does a swipe on a touch pad
+    // that is more across than up.
+    if (!event.ctrlKey && !event.shiftKey && -event.deltaY > Math.abs(event.deltaX)) mark();
+  });
+  listen('touchstart', (event) => {
+    const finger = event.touches.length === 1 ? event.touches[0] : null;
+    highest = finger === null ? null : { x: finger.clientX, y: finger.clientY };
+  });
+  listen('touchmove', (event) => {
+    if (highest === null || event.touches.length !== 1) return;
+    const { clientX: x, clientY: y } = event.touches[0];
+    // The way down is counted from the highest point, so that a finger that went up to read on
+    // and comes down again is seen. One that goes further across is on the strip of lots.
+    if (y < highest.y) highest = { x, y };
+    else if (y - highest.y > SWIPE && y - highest.y > Math.abs(x - highest.x)) mark();
+  });
+  listen('keydown', (event) => {
+    // In a control the same keys move its own value or caret, the progress bar among them.
+    const tag = event.target?.tagName;
+    if (UP_KEYS.has(event.key) && tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') mark();
+  });
+}
+
 /** Previous and next: a lot in the lots, a segment in the recap. */
 function step(direction) {
   if (session === null) return;
@@ -221,14 +268,17 @@ function syncControls() {
   setText(els.time, `${clock(current.t)} / ${clock(length)}`);
 }
 
-function nightLabel(model) {
-  const night = model.night;
-  const parts = [night.id];
-  if (night.season_id) parts.push(STR.night.season(night.season_id));
-  if (night.deck_id) parts.push(STR.night.deck(night.deck_id));
-  if (night.rotation !== null) parts.push(STR.night.rotation(night.rotation + 1));
-  parts.push(STR.night.lots(model.lots.length, night.n_lots));
-  return parts.join(' · ');
+/**
+ * Name the night in the top bar and in the title of the page. The tags it is filed under are the
+ * hint for a pointer that rests on the name.
+ */
+function showNight(model) {
+  const { name, filed } = nightName(model.night);
+  setText(els.night, [name, STR.night.lots(model.lots.length, model.night.n_lots)].join(' · '));
+  // The words of a file stay out of attributes where they read like markup or like a link with
+  // a scheme. A night whose id or tags hold such a character has no hint.
+  setAttr(els.night, 'title', /[<>":]/.test(filed) ? null : filed);
+  doc.title = STR.documentTitle(name);
 }
 
 // --------------------------------------------------------------------------- playback
@@ -254,15 +304,31 @@ function dispatchLots(action) {
   const before = state;
   const result = reduce(state, action, session.ctx);
   state = result.state;
+  // Another lot: the window may be moved for the viewer again.
+  if (state.lot !== before.lot) scrolledUp = false;
   for (const effect of result.effects) {
     if (effect.kind === 'push') history.pushState(null, '', effect.hash);
     else history.replaceState(null, '', effect.hash);
   }
   refresh(before);
-  // A stop, at the hammer or at the question, brings the panel into view, once.
-  if (state.hold !== null && (before.hold !== state.hold || before.lot !== state.lot)) session.stage.showNow();
+  // A stop, at the hammer or at the question, brings the panel into view, once, and so does a
+  // start of the talk or of the asking. After the drawing, which may have folded the notes above.
+  const stopped = state.hold !== null && (before.hold !== state.hold || before.lot !== state.lot);
+  if (stopped || reachedTurn(before, action)) session.stage.showNow();
   noteEnd();
   if (isMoving(state)) frames.start();
+}
+
+/**
+ * Whether playing on, or a button of the panel, has just brought the lot to its first line or to
+ * the asking. Dragging the bar does not count: the page would slide away from under the finger.
+ */
+function reachedTurn(before, action) {
+  if ((action.type !== 'tick' && action.type !== 'line') || before.lot !== state.lot) return false;
+  const script = session.ctx.scriptOf(state.lot, lensShown(state));
+  // A lot that has been seen asks nothing: its time goes from the talk straight to the bids.
+  if (script === null || state.t >= script.bidStart) return false;
+  return panelMoments(script).some((at) => before.t < at && state.t >= at);
 }
 
 function dispatchRecap(action) {
@@ -417,7 +483,12 @@ function momentOf(model, stage, id, lens) {
 function start(model, { honourHash, localFile }) {
   frames.stop();
   const nightId = model.night.id;
-  const stage = createStage(doc, els.lotStage, model, { reduceMotion, act: dispatch });
+  const stage = createStage(doc, els.lotStage, model, {
+    reduceMotion,
+    act: dispatch,
+    isNarrow: () => oneColumn.matches,
+    hasScrolledUp: () => scrolledUp,
+  });
   clear(els.lotList);
   const lotList = mountLotList(doc, els.lotList, model);
   const plan = planRecap(model, stage.recapScriptOf);
@@ -453,12 +524,12 @@ function start(model, { honourHash, localFile }) {
   const opening = PAGES.includes(link?.view) && (link.view !== 'recap' || plan.segments.length > 0) ? link.view : 'lots';
   view = 'lots';
   revealed = false;
+  scrolledUp = false;
   shownRecap = null;
   els.recapBar.hidden = true;
   els.lotStage.hidden = false;
   els.page.hidden = true;
-  doc.title = STR.documentTitle(nightId);
-  setText(els.night, nightLabel(model));
+  showNight(model);
   els.app.hidden = false;
   els.controls.hidden = false;
   els.views.hidden = false;
@@ -507,6 +578,11 @@ async function boot() {
     }
   });
   window.addEventListener('hashchange', followAddress);
+  followHand();
+  // Turning a phone changes what is folded, also while nothing plays.
+  oneColumn.addEventListener?.('change', () => {
+    if (session !== null && view === 'lots') refresh(state);
+  });
   doc.addEventListener('keydown', (event) => {
     if (session === null || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
     const tag = event.target?.tagName;

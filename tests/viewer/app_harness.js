@@ -1,7 +1,8 @@
 // Runs the real viewer/app.js under Node, against the stand-in DOM and a small model of the
 // browser: an address bar with a history, an animation frame queue, a fetch that the test
-// controls, and the keyboard. Nothing here is a second implementation of the page. The page
-// code runs unchanged, so what it does with the address, the clock and the buttons is tested.
+// controls, the keyboard, the wheel and the finger. Nothing here is a second implementation of
+// the page. The page code runs unchanged, so what it does with the address, the clock and the
+// buttons is tested.
 
 import { readFileSync } from 'node:fs';
 
@@ -35,6 +36,7 @@ export async function launch({
     throw new Error('no fetch expected');
   },
   reducedMotion = false,
+  narrow = false,
   barHeight = null,
 } = {}) {
   const doc = new FakeDocument();
@@ -57,9 +59,13 @@ export async function launch({
   doc.documentElement = doc.createElement('html');
 
   const listeners = { window: new Map(), document: new Map() };
-  const addTo = (where) => (type, fn) => {
+  const listenerOptions = new Map(); // of the listeners on the document, by type
+  const addTo = (where) => (type, fn, options) => {
     if (!listeners[where].has(type)) listeners[where].set(type, []);
     listeners[where].get(type).push(fn);
+    if (where !== 'document') return;
+    if (!listenerOptions.has(type)) listenerOptions.set(type, []);
+    listenerOptions.get(type).push(options);
   };
   doc.addEventListener = addTo('document');
 
@@ -100,10 +106,24 @@ export async function launch({
   let stamp = 1000;
   const requests = [];
 
+  // The two questions the page asks the style engine: reduced motion, and whether it is one
+  // column wide, which can change while the page is open.
+  let oneColumn = narrow;
+  const widthListeners = [];
+  const media = {
+    '(prefers-reduced-motion: reduce)': { matches: reducedMotion, addEventListener() {} },
+    '(max-width: 860px)': {
+      get matches() {
+        return oneColumn;
+      },
+      addEventListener: (type, fn) => widthListeners.push(fn),
+    },
+  };
+
   const win = {
     location,
     history,
-    matchMedia: () => ({ matches: reducedMotion }),
+    matchMedia: (query) => media[query] ?? { matches: false, addEventListener() {} },
     requestAnimationFrame(callback) {
       const id = nextFrame++;
       pending.set(id, callback);
@@ -188,6 +208,11 @@ export async function launch({
       }
     },
     click: (id) => byId.get(id).dispatch('click'),
+    /** The window turns, or is dragged, to one column or to more. */
+    setNarrow(value) {
+      oneColumn = value;
+      for (const fn of widthListeners) fn({ matches: value });
+    },
     /** The page element that holds the custom properties, and a way to resize the top bar. */
     rootStyle: (name) => doc.documentElement.style.getPropertyValue(name),
     resizeBar(height) {
@@ -203,6 +228,13 @@ export async function launch({
       for (const fn of listeners.document.get('keydown') ?? []) fn(event);
       return event;
     },
+    /** Any other event of the viewer's hand: 'wheel' or one of the touch events, with its fields. */
+    send(type, fields = {}) {
+      const event = { type, target: { tagName: 'BODY' }, ctrlKey: false, shiftKey: false, ...fields };
+      for (const fn of listeners.document.get(type) ?? []) fn(event);
+    },
+    /** What each listener on the document for `type` was added with. */
+    listenerOptions: (type) => listenerOptions.get(type) ?? [],
     /** The user follows a link or edits the address: a new entry, then the event. */
     navigate(newHash) {
       entries.splice(at + 1, Infinity, new URL(newHash, location.href));

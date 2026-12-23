@@ -29,6 +29,9 @@ const nights = FILES.map((name) => {
 const counted = (text) => Array.from(text.replace(/\s/g, '')).length;
 const lengthOf = (beat) => beat.end - beat.start;
 
+/** The words an element shows: those of a part that is hidden are not among them. */
+const shownText = (node) => (node.nodeType !== 1 ? node.textContent : node.hasAttribute('hidden') ? '' : node.childNodes.map(shownText).join(''));
+
 function* lots() {
   for (const night of nights) for (const lotNo of night.model.lotNos) for (const lens of [true, false]) yield { ...night, lotNo, lens, where: `${night.name} lot ${lotNo} lens ${lens}` };
 }
@@ -60,7 +63,7 @@ test('the panel shows the words that are counted, and no others', () => {
     assert.equal(items.length, reading.lines.length, where);
     items.forEach((item, i) => {
       // The words above the line are the page's own, shown beside the bid.
-      const shown = item.children.filter((part) => !part.classList.contains('now-was')).map((part) => part.textContent);
+      const shown = item.children.filter((part) => !part.classList.contains('now-was')).map(shownText);
       assert.equal(counted(shown.join('')), reading.lines[i], `${where} line ${i + 1}`);
     });
     stage.update(stage.durationOf(lotNo, lens));

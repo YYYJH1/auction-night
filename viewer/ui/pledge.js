@@ -6,11 +6,12 @@ import { h } from '../lib/dom.js';
 import { STR } from '../lib/strings.js';
 
 /**
- * A pledge line with `words`. Returns {el, broken(on)}: broken(true) puts the tag after the
- * words, broken(false) takes it away.
+ * A pledge line with `words`. `term`, given where the word that the line begins with has a note
+ * (ui/note.js), is the button that stands for that word. Returns {el, broken(on)}: broken(true)
+ * puts the tag after the words, broken(false) takes it away.
  */
-export function pledgeLine(doc, words) {
-  const el = h(doc, 'p', { class: 'pledge' }, words);
+export function pledgeLine(doc, words, term = null) {
+  const el = h(doc, 'p', { class: 'pledge' }, term === null ? words : [term, words.slice(STR.stage.pledgeWord.length)]);
   let tag = null;
   function broken(on) {
     if (on && tag === null) {

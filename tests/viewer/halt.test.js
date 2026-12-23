@@ -231,14 +231,16 @@ test('a stop brings the panel into view, once', () =>
   withScrolling(300, (calls) =>
     withPage(loaded(), async (page) => {
       toTheStop(page);
-      assert.deepEqual(calls, [['now', { block: 'nearest', behavior: 'smooth' }]]);
+      // On the way there the talk and the asking begin, which do the same (phone.test.js).
+      const glide = ['now', { block: 'nearest', behavior: 'smooth' }];
+      assert.deepEqual(calls, [glide, glide, glide]);
       page.click('lens');
       page.click('lens');
-      assert.equal(calls.length, 1, 'staying stopped asks for nothing');
+      assert.equal(calls.length, 3, 'staying stopped asks for nothing');
       page.click('btn-play');
-      assert.equal(calls.length, 1);
+      assert.equal(calls.length, 3);
       toTheStop(page);
-      assert.equal(calls.length, 2, 'the hammer of the next lot');
+      assert.equal(calls.length, 6, 'the talk, the asking and the hammer of the next lot');
     })));
 
 test('a reader who has gone on past the bids is left there', () =>
@@ -256,5 +258,7 @@ test('with reduced motion the panel is brought into view without a glide', () =>
       page.el('scrub').dispatch('input');
       page.click('btn-play');
       toTheStop(page);
-      assert.deepEqual(calls, [['now', { block: 'nearest', behavior: 'auto' }]]);
+      // The talk and the hammer: the lot was shown finished, so nothing is asked about it.
+      const jump = ['now', { block: 'nearest', behavior: 'auto' }];
+      assert.deepEqual(calls, [jump, jump]);
     })));
