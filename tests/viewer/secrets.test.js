@@ -1,9 +1,10 @@
 // What a seat wrote in private for a lot stays out of the page until the hammer of that lot has
 // fallen: its monologues, its reading of another purse, the exit price of the winner of an
 // English lot and the prices of the seats of a Dutch one, at the reading pace and in the
-// three-minute version. While the bids are shown the panel puts each one next to what its seat
-// said, and switching the lens does not move the time. Checked on the seven published nights and
-// the test replays.
+// three-minute version. So do the stars and the amount that it planned for the lot. What it wrote
+// before the first lot about the whole night is in none of the lots. While the bids are shown the
+// panel puts each one next to what its seat said, and switching the lens does not move the time.
+// Checked on the seven published nights and the test replays.
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -13,13 +14,14 @@ import * as envelopes from '../../viewer/anim/envelopes.js';
 import { animationFor } from '../../viewer/anim/index.js';
 import { isSealedFormat } from '../../viewer/lib/format.js';
 import { linkTarget } from '../../viewer/lib/highlights.js';
-import { wholeThought } from '../../viewer/lib/lens.js';
+import { namesLot, wholeThought } from '../../viewer/lib/lens.js';
 import { glancesOf } from '../../viewer/lib/lines.js';
 import { indexReplay, MUTED_REASON } from '../../viewer/lib/replay.js';
 import { sameMoment } from '../../viewer/lib/script.js';
 import { STR } from '../../viewer/lib/strings.js';
+import { mindSeats } from '../../viewer/ui/mind.js';
 import { createStage } from '../../viewer/ui/stage.js';
-import { FakeDocument } from './fake_dom.js';
+import { attributeValues, FakeDocument } from './fake_dom.js';
 import { CLOCKS, loadNight, modelOf, MOCK, NIGHTS, SEALED } from './helpers.js';
 
 const published = NIGHTS.map((path) => [path, indexReplay(loadNight(path))]);
@@ -38,11 +40,7 @@ function build(model) {
 
 /** The words that are in the page from the start of a lot, whatever was thought: said or dealt. */
 function openWords(model, lot) {
-  return [
-    ...lot.talk.map((line) => line.text),
-    ...model.reveal.thoughts.filter((t) => t.phase === 'plan').map((t) => t.text),
-    ...model.reveal.plans.map((plan) => plan.persona ?? ''),
-  ].join('\n');
+  return [...lot.talk.map((line) => line.text), ...model.reveal.plans.map((plan) => plan.persona ?? '')].join('\n');
 }
 
 /** The sentences that may not be in the page before the hammer of `lot`. */
@@ -249,4 +247,81 @@ test('switching the lens keeps the moment of the lot, save in the line of the ho
       assert.equal(lit.bidSeconds, dark.bidSeconds, `${file} lot ${lot.lot}`);
     }
   }
+});
+
+// ------------------------------------------------------------------ what had been planned
+
+const STARS = ['☆☆☆', '★☆☆', '★★☆', '★★★'];
+
+/** The words of a node and the values of all attributes under it. */
+const everything = (root) => [text(root), ...[...attributeValues(root)].map((a) => a.value)].join('\n');
+
+/**
+ * What the seats wrote before the first lot, which no lot shows: monologues, and parts that name a
+ * lot. Words that a seat said or wrote again for this lot are the lot's own and left out.
+ */
+function ofTheNight(model, lot) {
+  const again = [...lot.talk.map((line) => line.text), ...model.reveal.thoughts.filter((t) => t.lot === lot.lot).map((t) => t.text)];
+  const monologues = model.seatNos.map((seat) => model.planThought(seat)?.text ?? '');
+  const parts = model.seatNos.map((seat) => model.plan(seat)?.persona ?? '').filter(namesLot);
+  return [...monologues, ...parts].filter((words) => words !== '' && !again.some((other) => other.includes(words)));
+}
+
+/** Nothing of a plan is on the stage: no stars, no line on the plan, and nothing of the night ahead. */
+function assertUnplanned(root, night, where) {
+  const words = everything(root);
+  for (const word of ['★', '☆', '重视程度', ...night]) assert.ok(!words.includes(word), `${where}: ${word}`);
+  assert.ok(all(root, 'dt').every((dt) => text(dt) !== STR.mind.plan), `${where}: the line on the plan`);
+}
+
+test('the two parts that name a lot are those of the published nights', () => {
+  const named = every.flatMap(([file, model]) => model.seatNos.filter((seat) => namesLot(model.plan(seat)?.persona ?? '')).map((seat) => `${file} ${seat}`));
+  assert.deepEqual(named, ['seasons/s1/s1-d01-r0/replay.json 3', 'seasons/s1/s1-d01-r5/replay.json 4']);
+});
+
+for (const [pace, recap] of [['reading', false], ['three-minute', true]]) {
+  test(`before the hammer the stage holds nothing of the plans, at the ${pace} pace`, () => {
+    let checked = 0;
+    for (const [file, model] of every) {
+      const { root, stage } = build(model);
+      for (const lot of model.lots) {
+        const night = ofTheNight(model, lot);
+        stage.render(lot.lot, true, { recap });
+        const script = recap ? stage.recapScriptOf(lot.lot) : stage.scriptOf(lot.lot, true);
+        if (script.hammerAt === null) continue;
+        for (const t of beforeHammer(script)) {
+          stage.update(t);
+          assertUnplanned(root, night, `${file} lot ${lot.lot} at ${t}`);
+          checked += 1;
+        }
+        // Dragged back from the end, the line on the plan is taken out again.
+        stage.update(script.duration);
+        stage.update(script.hammerAt - 0.001);
+        assertUnplanned(root, night, `${file} lot ${lot.lot} dragged back`);
+      }
+    }
+    assert.ok(checked > 1500, `${checked} moments`);
+  });
+}
+
+test('once the hammer has fallen, the stage holds the plan of this lot for the seat on show, and of no other', () => {
+  let shown = 0;
+  for (const [file, model] of every) {
+    const { root, stage } = build(model);
+    for (const lot of model.lots) {
+      const night = ofTheNight(model, lot);
+      stage.render(lot.lot, true);
+      const script = stage.scriptOf(lot.lot, true);
+      for (const seat of mindSeats(model, lot)) {
+        stage.update(script.duration, { mind: seat });
+        const where = `${file} lot ${lot.lot} seat ${seat}`;
+        const level = model.plan(seat)?.priorities[lot.lot - 1] ?? null;
+        const words = everything(root);
+        assert.equal((words.match(/[★☆]/g) ?? []).join(''), level === null ? '' : STARS[level], where);
+        for (const word of night) assert.ok(!words.includes(word), `${where}: ${word}`);
+        if (level !== null) shown += 1;
+      }
+    }
+  }
+  assert.ok(shown > 400, `${shown} lines`);
 });

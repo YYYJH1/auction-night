@@ -9,6 +9,7 @@ import {
   frameAt,
   layout,
   seatsOf,
+  skipReasonsOf,
   skipsOf,
   ticksFor,
   TIMING,
@@ -137,18 +138,53 @@ test('the log rows are the skips at the start and the exits when they happen', (
 
 // ----------------------------------------------------------------------------------- frames
 
-test('at the start the bar sits at the reserve price and everybody is in, except those who did not take part', () => {
-  const frame = frameAt(bar, 0);
-  assert.equal(frame.phase, 'intro');
-  assert.equal(frame.price, 20);
-  assert.equal(frame.shown, 0);
-  assert.equal(frame.rowsShown, 1, 'the seat that did not take part is already announced');
-  assert.deepEqual(frame.seats.map((s) => [s.seat, s.state]), [[1, 'in'], [2, 'in'], [3, 'in'], [4, 'skip'], [5, 'in']]);
-  assert.equal(frame.standing, 4);
-  assert.equal(frame.last, null);
-  assert.equal(frame.verdict, null);
-  assert.equal(frame.reveal, null);
-  assert.equal(frame.winnerExit, null);
+test('until the bids start the picture waits: the price at the reserve, every seat in, nothing filled', () => {
+  for (const t of [0, -1, Number.NaN]) {
+    const frame = frameAt(bar, t);
+    assert.equal(frame.phase, 'wait');
+    assert.equal(frame.price, 20);
+    assert.deepEqual([frame.fill, frame.settledFill], [0, 0], 'the scale comes from the result');
+    assert.equal(frame.shown, 0);
+    assert.equal(frame.rowsShown, 0);
+    assert.deepEqual(frame.seats.map((s) => s.state), ['in', 'in', 'in', 'in', 'in']);
+    assert.equal(frame.standing, 5);
+    assert.deepEqual([frame.last, frame.turn, frame.verdict, frame.reveal, frame.winnerExit], [null, null, null, null, null]);
+  }
+});
+
+test('once the bids start the bar sits at the reserve and those who did not take part are marked', () => {
+  // The three-minute version draws time 0 as the start of the bids.
+  for (const [t, ctx] of [[0.001, {}], [0, { waits: false }]]) {
+    const frame = frameAt(bar, t, ctx);
+    assert.equal(frame.phase, 'intro');
+    assert.equal(frame.price, 20);
+    assert.equal(frame.fill, 20 / layout(bar).top);
+    assert.equal(frame.shown, 0);
+    assert.equal(frame.rowsShown, 1, 'the seat that did not take part is announced at once');
+    assert.deepEqual(frame.seats.map((s) => [s.seat, s.state]), [[1, 'in'], [2, 'in'], [3, 'in'], [4, 'skip'], [5, 'in']]);
+    assert.equal(frame.standing, 4);
+    assert.equal(frame.last, null);
+    assert.equal(frame.verdict, null);
+    assert.equal(frame.reveal, null);
+    assert.equal(frame.winnerExit, null);
+  }
+});
+
+test('a seat that stayed out says why when its last action was an abstention with a reason', () => {
+  const lot = lotOf({
+    skips: [1, 2, 3],
+    exits: [[4, 50]],
+    winner: 5,
+    price: 50,
+    actions: [
+      { seq: 1, seat: 1, phase: 'english_init', status: 'abstain', reason: 'timeout', value: null },
+      { seq: 2, seat: 2, phase: 'english_init', status: 'ok', value: 0 },
+      { seq: 3, seat: 3, phase: 'english_init', status: 'abstain', reason: 'missing', value: null },
+      { seq: 4, seat: 3, phase: 'english_revise', status: 'ok', value: 0 },
+      { seq: 5, seat: 4, phase: 'english_init', status: 'abstain', reason: 'refusal', value: null },
+    ],
+  });
+  assert.deepEqual([...skipReasonsOf(lot)], [[1, 'timeout']], 'not a seat that took part, nor one that answered later');
 });
 
 test('the price climbs, never falls, and ends exactly on the price of the hammer', () => {
@@ -214,7 +250,7 @@ test('the winner and the price are read, never worked out from the exits', () =>
 });
 
 test('the phases only move forward', () => {
-  const rank = { intro: 0, climb: 1, hold: 1, verdict: 2, done: 3 };
+  const rank = { wait: 0, intro: 1, climb: 2, hold: 2, verdict: 3, done: 4 };
   let phase = 0;
   const total = duration(bar);
   for (let i = 0; i <= 500; i += 1) {
@@ -222,11 +258,11 @@ test('the phases only move forward', () => {
     assert.ok(rank[frame.phase] >= phase, `back at ${frame.t}`);
     phase = rank[frame.phase];
   }
-  assert.equal(phase, 3);
+  assert.equal(phase, 4);
 });
 
 test('rows and marks are due as the exits are reached', () => {
-  assert.deepEqual([0, 1, 2, 3].map((i) => frameAt(bar, i === 0 ? 0 : at(i - 1, 't1')).rowsShown), [1, 2, 3, 4]);
+  assert.deepEqual([0, 0.001, at(0, 't1'), at(1, 't1'), at(2, 't1')].map((t) => frameAt(bar, t).rowsShown), [0, 1, 2, 3, 4]);
   assert.deepEqual([0, 1, 2, 3].map((i) => frameAt(bar, i === 0 ? 0 : at(i - 1, 't1')).shown), [0, 1, 2, 3]);
 });
 

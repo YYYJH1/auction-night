@@ -496,6 +496,18 @@ test('the three-minute version has the panel without buttons, asking, private wo
   assert.equal(panel(root).getAttribute('data-phase'), 'hammer');
 });
 
+test('the note on the open lens promises no plan in the three-minute version, which never tells one', () => {
+  const { root, stage } = build();
+  const note = (lens, options) => {
+    stage.render(1, lens, options);
+    return text(one(root, '.lens-note'));
+  };
+  assert.equal(note(true, { recap: true }), '底牌镜头已开。各座位的估值、剩余预算和秘密任务现在就能看，当时怎么想，等落槌以后再看。');
+  assert.equal(note(true), STR.lens.on);
+  assert.ok(STR.lens.on.includes('打算花多少'));
+  assert.equal(note(false, { recap: true }), STR.lens.off);
+});
+
 test('the first lot that stops explains the stop, and only that one', () => {
   const { root, stage } = build();
   const stopAt = (lotNo) => {

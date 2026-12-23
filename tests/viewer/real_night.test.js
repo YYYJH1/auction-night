@@ -186,7 +186,7 @@ test('the lens has a grab price for every seat of a Dutch lot, the bots among th
 
 // ------------------------------------------------------------------------ playing it
 
-const BANNED_MARKUP = ['<img', '<script', '<svg', '<iframe', '<a ', '<style'];
+const BANNED_MARKUP = ['<img', '<script', '<svg', '<iframe', '<style'];
 
 test('every lot plays to its end with the lens on and off, and the stage draws only plain tags', () => {
   const m = model();
@@ -208,6 +208,8 @@ test('every lot plays to its end with the lens on and off, and the stage draws o
       for (const tag of tagNames(root)) assert.ok(/^[a-z0-9]+$/.test(tag), tag);
       const markup = serialize(root);
       for (const needle of BANNED_MARKUP) assert.ok(!markup.includes(needle), needle);
+      // The one link of the stage is the one under the ranking, to the awards page.
+      for (const a of root.querySelectorAll('a')) assert.equal(a.getAttribute('class'), 'openings-link');
     }
   }
 });

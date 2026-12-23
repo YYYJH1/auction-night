@@ -3,13 +3,15 @@
 // The DOM is built once per lot. update(frame) only changes classes, text and one style
 // property (--fill, how far the bar is filled), so CSS does the painting. The positions of the
 // exit marks and of the ticks are fixed when the lot is mounted, because the scale of the bar
-// does not change during a lot. Under the hole-card lens the bar also carries the exit price of
-// the winner, a number the table never saw, whose words are put in when the hammer falls.
+// does not change during a lot; while the picture waits for the bids the ticks are not drawn,
+// but keep their room. A seat that stayed out because no usable answer came says why. Under the
+// hole-card lens the bar also carries the exit price of the winner, a number the table never
+// saw, whose words are put in when the hammer falls.
 
 import { h, setAttr, setText, toggle } from '../lib/dom.js';
 import { STR } from '../lib/strings.js';
 import { renderVerdict } from '../ui/verdict.js';
-import { layout } from './english.js';
+import { layout, skipReasonsOf } from './english.js';
 import { verdictOf } from './verdict.js';
 
 const ROWS = 3; // exit marks take turns on three rows so that close prices do not hide each other
@@ -32,6 +34,12 @@ export function mountEnglish(doc, parent, lot, ctx) {
   const plan = layout(lot, { lens });
   const quoted = (seat) => `「${model.codename(seat)}」`;
   const verdict = verdictOf(lot);
+  // Why a seat stayed out, when the replay says, in the words of the sealed bids.
+  const reasons = skipReasonsOf(lot);
+  const reasonOf = (seat) => {
+    const code = reasons.get(seat);
+    return code !== undefined && Object.hasOwn(STR.bids.reasons, code) ? STR.bids.reasons[code] : '';
+  };
 
   const exits = plan.stops.filter((stop) => stop.kind === 'exit');
   const marks = exits.map((stop, i) => {
@@ -65,8 +73,9 @@ export function mountEnglish(doc, parent, lot, ctx) {
     h(doc, 'ul', { class: 'eng-ticks', 'aria-hidden': true }, ticks),
     ghost === null ? null : h(doc, 'ul', { class: 'eng-ghosts', 'aria-hidden': true }, ghost),
   );
-  // Room above the track for the rows of marks that this lot needs, and no more.
-  plot.style.setProperty('--rows', String(Math.min(ROWS, exits.length)));
+  // Room above the track for the rows of marks that this many seats can need. How many of them leave
+  // is known only once the bids have started.
+  plot.style.setProperty('--rows', String(Math.min(ROWS, plan.seats.length)));
 
   const priceNum = h(doc, 'strong', { class: 'eng-price-num' }, String(plan.start));
   const priceLine = h(
@@ -99,7 +108,9 @@ export function mountEnglish(doc, parent, lot, ctx) {
       doc,
       'li',
       { class: 'sum-row eng-log-row is-pending' },
-      row.kind === 'skip' ? STR.english.notIn(row.seat, quoted(row.seat)) : STR.english.left(row.seat, quoted(row.seat), row.price, row.remaining),
+      row.kind === 'skip'
+        ? STR.now.why(STR.english.notIn(row.seat, quoted(row.seat)), reasonOf(row.seat))
+        : STR.english.left(row.seat, quoted(row.seat), row.price, row.remaining),
     ),
   );
   const log = rows.length > 0 ? h(doc, 'ol', { class: 'sum-list eng-log' }, rows) : null;
@@ -136,7 +147,7 @@ export function mountEnglish(doc, parent, lot, ctx) {
       const wanted = `is-${s.state}`;
       for (const name of STATE_CLASSES) toggle(chip.el, name, name === wanted);
       let text = STR.english.chip.in;
-      if (s.state === 'skip') text = STR.english.chip.skip;
+      if (s.state === 'skip') text = STR.now.why(STR.english.chip.skip, reasonOf(s.seat));
       else if (s.state === 'left') text = STR.english.chip.left(s.left_at);
       else if (s.state === 'won') text = STR.english.chip.won;
       setText(chip.state, text);
@@ -160,7 +171,7 @@ export function mountEnglish(doc, parent, lot, ctx) {
       else text = STR.bids.sold(frame.verdict.winner, quoted(frame.verdict.winner), frame.verdict.price);
     } else if (frame.last !== null) {
       text = STR.english.left(frame.last.seat, quoted(frame.last.seat), frame.last.price, frame.last.remaining);
-    } else if (!nobodyIn) text = STR.english.intro(plan.start); // until the first seat leaves
+    } else if (!nobodyIn || frame.phase === 'wait') text = STR.english.intro(plan.start); // till a seat leaves, and while waiting
     setText(live, text);
 
     const key = frame.verdict === null ? 0 : 1;

@@ -14,8 +14,10 @@
                      the lot and a glossary of its terms, and the hole-card lens (on by default)
                      that shows what the players did not see: private values, missions, battle
                      plans, inner monologues, and the reference numbers that depend on them.
-                     A seat card shows the value and the money left; the rest of what the seat
-                     knew opens from a button on the card.
+                     A seat card shows the value and the money left; its purse at the start, its
+                     secret mission and the part it means to play open from a button on the card.
+                     A part that names a lot or a figure is left out there, for it tells what the
+                     seat means to do.
                      A tier, an auction format, a pledge and a reading of another purse have one
                      line that says what they mean for the lot on show. It comes up beside them in
                      the lot where the viewer first meets the word, and the word itself, a button,
@@ -36,12 +38,13 @@
                      then a few seconds in which the viewer may pick who will take the lot,
                      then each bid as it is shown beside what that seat had said (the envelopes of
                      two or more bids of nothing open together, and the panel names those seats),
-                     then the verdict with what one seat wrote in private, first the winner when
-                     it wrote any. What a seat wrote in private for a lot (monologues, its reading
-                     of another purse, the exit price of the winner of an English lot, the prices
-                     of a Dutch one) comes into the page only when the hammer of that lot has
-                     fallen. The pace is that of a reader, who can read about nine characters a
-                     second at normal speed, and the lot card waits longer in the lot where a
+                     then the verdict with what one seat had planned for the lot and wrote in
+                     private, first the winner when it wrote any. What a seat planned or wrote in
+                     private for a lot (the stars and the amount of its plan, monologues, its
+                     reading of another purse, the exit price of the winner of an English lot, the
+                     prices of a Dutch one) comes into the page only when the hammer of that lot
+                     has fallen. The pace is that of a reader, who can read about nine characters
+                     a second at normal speed, and the lot card waits longer in the lot where a
                      night watched from its start first meets a word of the card. A lot opened
                      from a link keeps its pace. The page stops at each hammer until told to go
                      on; the switch in the bar turns that off. Either way playback goes over the
@@ -54,30 +57,34 @@
                      stop or for the ranking; from the next lot on the page does it again. Scrolling
                      down does not count: on a phone the picture of the bids, with the rising price
                      of an English lot, is below the panel, and the page brings the result back at
-                     the hammer.
+                     the hammer. A press on another seat under what one seat thought brings the
+                     row with its name back on the screen where the new words have moved it off.
                      At the last blind box that was sold it stops before the envelopes open and
                      asks who will win it and at what price. The lens is shut on that lot until
                      the question is answered or skipped. What the viewer picks, here or on the
                      other lots, is counted through the night and stays in the page.
                      The first lot opens with the predictions of the host. Once the last lot has
-                     played out, the ranking of the night is written under its card;
+                     played out, the ranking of the night is written under its card, with a link
+                     to what the seats planned at the start (with the lens on);
       recap          the three-minute version: the best highlights, each with a title card, in
                      the order of the night;
       highlights     the list of highlights with their fun score, each a link to its moment;
       awards         the ranking of the night (rank, earnings, mission bonus and total of each
-                     seat, the rule bots unranked), then the awards with the rule of each and the
-                     figure behind it, then the findings (broken pledges, false claims,
-                     collusion) with what each rests on and a notice when a judge was absent,
-                     and the bots listed apart as a reference;
+                     seat, the rule bots unranked), under it what each seat wrote before the first
+                     lot about the whole night and the part it meant to play where its card left
+                     that out, a ranked seat that wrote nothing saying so (with the lens on), then
+                     the awards with the rule of each and the figure behind it, then the findings
+                     (broken pledges, false claims, collusion) with what each rests on and a
+                     notice when a judge was absent, and the bots listed apart as a reference;
       review         the review of the host: its recap of the night, and its predictions with
                      what became of them.
     The highlights, the awards and the review spoil the night. The list of highlights, the
-    review and the ranking on the awards page stay folded until the night or its three-minute
-    version has been watched to its end or the reader unfolds them. With the lens off, whatever
-    rests on something private is held back: awards and highlights by their `basis` in the
-    replay, false claims, collusion, the results of the predictions and the recap of the host as
-    a whole, and the engine's record line of a broken pledge. The ranking of the night is shown
-    either way.
+    review and the ranking on the awards page, with the plans of the start under it, stay folded
+    until the night or its three-minute version has been watched to its end or the reader unfolds
+    them. With the lens off, whatever rests on something private is held back: the plans of the
+    start, awards and highlights by their `basis` in the replay, false claims, collusion, the
+    results of the predictions and the recap of the host as a whole, and the engine's record line
+    of a broken pledge. The ranking of the night is shown either way.
 
   How to open it
     Serve the repository folder with any static file server, then open
@@ -114,9 +121,9 @@
     ui/           DOM pieces: stage, the panel of what is going on now with the pick of the
                   audience, the question card and the thoughts after the hammer in it, seats,
                   chat, lot list, verdict, overlay and glossary, the running earnings, the
-                  ranking of the night, the links of the parts, the awards page with the
-                  findings, the highlights page, the review page and the card of predictions,
-                  the gate, the recap caption, a word with its note
+                  ranking of the night, the plans of the start, the links of the parts, the awards
+                  page with the findings, the highlights page, the review page and the card of
+                  predictions, the gate, the recap caption, a word with its note
     style.css     all styling, with the layout for phones at the end
 -->
 <html lang="zh-CN">

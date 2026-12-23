@@ -1,27 +1,32 @@
-// After the hammer the panel shows what one seat wrote in private for the lot: what it said
-// aloud, with its pledges about the lot, those from earlier lots included, and what it thought
-// then, what it read of another seat's purse, and what it thought when it bid. One seat at a time,
-// the winner first; the viewer picks another one below. Before the hammer the block holds none of
-// those words: they are put in when it falls and taken out again when the clock is dragged back.
-// The word on a pledge made on the lot and the one on a reading of a purse have a note
-// (ui/note.js); that on the reading comes up the first time such a reading is on show.
+// After the hammer the panel shows what one seat had in mind for the lot: what it had planned and
+// what it did, what it said aloud, with its pledges about the lot, those from earlier lots
+// included, and what it thought then, what it read of another seat's purse, and what it thought
+// when it bid. One seat at a time, the winner first; the viewer picks another one below. A seat
+// that the cost cap skipped may have written nothing for the lot, and is there for what it had
+// planned. Before the hammer the block holds none of this: the words are put in when it falls and
+// taken out again when the clock is dragged back. The word on a pledge made on the lot and the one
+// on a reading of a purse have a note (ui/note.js); that on the reading comes up the first time
+// such a reading is on show.
 
 import { envelopeOrder } from '../anim/envelopes.js';
 import { verdictOf } from '../anim/verdict.js';
 import { clear, h, setAttr, setText, toggle } from '../lib/dom.js';
 import { isSealedFormat } from '../lib/format.js';
-import { wholeThought } from '../lib/lens.js';
+import { bidWords, lensFor, planLine, wholeThought } from '../lib/lens.js';
 import { BID_PHASES, brokenPledge, earlierPledges } from '../lib/lines.js';
 import { pledgeNote, readingNote } from '../lib/notes.js';
 import { MUTED_REASON } from '../lib/replay.js';
 import { STR } from '../lib/strings.js';
 import { pledgeLine } from './pledge.js';
 
-/** The seats that wrote a monologue for this lot, in the order of their numbers. */
+/**
+ * The seats that the block can show, in the order of their numbers: those that wrote a monologue
+ * for this lot, and those that the cost cap skipped after they had planned for it.
+ */
 export function mindSeats(model, lot) {
-  return [...model.seatNos]
-    .sort((a, b) => a - b)
-    .filter((seat) => model.thoughts(lot.lot, seat).some((t) => t.phase === 'talk' || BID_PHASES.has(t.phase)));
+  const wrote = (seat) => model.thoughts(lot.lot, seat).some((t) => t.phase === 'talk' || BID_PHASES.has(t.phase));
+  const skipped = (seat) => lot.muted.includes(seat) && planLine(lensFor(model, seat, lot.lot).plan, undefined, lot.format) !== '';
+  return [...model.seatNos].sort((a, b) => a - b).filter((seat) => wrote(seat) || skipped(seat));
 }
 
 /**
@@ -37,8 +42,8 @@ export function lastBids(lot) {
 }
 
 /**
- * The seat of `seats` that the block shows first: the winner when it wrote something, else the
- * one with the highest bid, the lower number on a tie. An abstention counts as nothing.
+ * The seat of `seats` that the block shows first: the winner when it is among them, else the one
+ * with the highest bid, the lower number on a tie. An abstention counts as nothing.
  */
 export function firstSeat(lot, seats) {
   const { winner } = verdictOf(lot);
@@ -55,17 +60,15 @@ export function firstSeat(lot, seats) {
 function amountText(lot, bid) {
   if (bid === undefined) return '';
   if (bid.status === 'abstain') return bid.reason === MUTED_REASON ? STR.bids.muted : STR.bids.abstain;
-  if (bid.value === null || bid.value === undefined) return '';
-  if (lot.format === 'english') return STR.mind.exit(bid.value);
-  return lot.format === 'dutch' ? STR.mind.grab(bid.value) : STR.now.bid(bid.value);
+  return bid.value === null || bid.value === undefined ? '' : bidWords(bid.value, lot.format);
 }
 
 /**
- * Mount the block of a lot under `parent`, or return null when no seat wrote a monologue for it.
+ * Mount the block of a lot under `parent`, or return null when there is no seat to show.
  * ctx: {model, act, notes}; act(action) sends an action of lib/state.js to the page and may be
  * missing, and `notes` are the notes of the lot (ui/note.js).
- * update({verdict, picked}) puts in the words of the seat `picked` (null or a seat that wrote
- * nothing: the first one) once `verdict` is there, and takes them out again when it is not.
+ * update({verdict, picked}) puts in what there is of the seat `picked` (null or a seat that is not
+ * listed: the first one) once `verdict` is there, and takes it out again when it is not.
  * Returns {root, update}.
  */
 export function mountMind(doc, parent, lot, ctx) {
@@ -92,10 +95,15 @@ export function mountMind(doc, parent, lot, ctx) {
       h(doc, 'span', { class: 'seat-no' }, String(seat)),
       h(doc, 'span', { class: 'mind-pick-name' }, model.codename(seat)),
     );
-    el.addEventListener('click', () => act?.({ type: 'mind', seat }));
+    el.addEventListener('click', () => {
+      act?.({ type: 'mind', seat });
+      // Words of another length move the block, and the button stays where it was pressed: the
+      // row that names the seat is brought back where it has left the screen.
+      who.scrollIntoView?.({ block: 'nearest' });
+    });
     return { seat, el };
   });
-  // With one seat that wrote something there is nothing to choose.
+  // With one seat to show there is nothing to choose.
   const others =
     picks.length > 1
       ? h(doc, 'div', { class: 'mind-others' }, h(doc, 'span', { class: 'mind-others-label' }, STR.mind.others), picks.map((pick) => pick.el))
@@ -126,6 +134,9 @@ export function mountMind(doc, parent, lot, ctx) {
     setText(num, seat === null ? '' : amountText(lot, bid));
     setText(all, whole ? STR.now.all : '');
     toggle(all, 'is-pending', !whole);
+    const paid = seat !== null && verdictOf(lot).winner === seat ? (lot.hammer.payments[seat] ?? null) : null;
+    const planned = seat === null ? '' : planLine(lensFor(model, seat, lot.lot).plan, bid, lot.format, paid);
+    if (planned !== '') row(STR.mind.plan, planned);
     if (line !== null) {
       let pledge = null;
       let note = null;

@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { duration as dutchDuration, frameAt as dutchFrame, layout as dutchLayout } from '../../viewer/anim/dutch.js';
 import { mountDutch } from '../../viewer/anim/dutch_view.js';
 import { duration as englishDuration, frameAt as englishFrame, layout as englishLayout, TIMING } from '../../viewer/anim/english.js';
 import { mountEnglish } from '../../viewer/anim/english_view.js';
+import { indexReplay } from '../../viewer/lib/replay.js';
 import { STR } from '../../viewer/lib/strings.js';
 import { createStage } from '../../viewer/ui/stage.js';
 import { FakeDocument, serialize, textNodes } from './fake_dom.js';
-import { CLOCKS, fixture, indexModel, modelOf } from './helpers.js';
+import { CLOCKS, fixture, indexModel, loadNight, modelOf, NIGHTS, VIEWER } from './helpers.js';
 
 const model = modelOf(CLOCKS);
 const englishLot = model.lot(1);
@@ -87,9 +89,24 @@ test('the number of the winner is nowhere on the bar before the hammer, even wit
   }
 });
 
-test('at the start: the bar at the reserve, every seat in, the one who did not take part marked', () => {
+test('before the bids: every seat in, nothing filled and nothing in the log, and the sentence of the start', () => {
   const { view, draw } = mountEnglishOf(englishLot);
   draw(0);
+  const root = view.root;
+  assert.equal(root.getAttribute('data-phase'), 'wait');
+  assert.equal(text(one(root, '.eng-price-num')), '20');
+  assert.equal(one(root, '.eng-fill').style.getPropertyValue('--fill'), '0');
+  assert.deepEqual(chipStates(root), { 1: 'is-in', 2: 'is-in', 3: 'is-in', 4: 'is-in', 5: 'is-in' });
+  assert.equal(text(one(one(root, '.eng-chip[data-seat="4"]'), '.eng-chip-state')), STR.english.chip.in);
+  assert.equal(visible(all(root, '.eng-log-row')).length, 0);
+  assert.equal(text(one(root, '.eng-live')), STR.english.intro(20));
+  // The scale runs to a price that the result sets: its ticks keep their room, unseen.
+  assert.match(readFileSync(new URL('style.css', `file://${VIEWER}`), 'utf8'), /\.eng-stage\[data-phase='wait'\] \.eng-ticks \{\s*visibility: hidden;\s*\}/);
+});
+
+test('at the start: the bar at the reserve, every seat in, the one who did not take part marked', () => {
+  const { view, draw } = mountEnglishOf(englishLot);
+  draw(0.001);
   const root = view.root;
   assert.equal(root.getAttribute('data-phase'), 'intro');
   assert.equal(text(one(root, '.eng-price-num')), '20');
@@ -137,11 +154,11 @@ test('the marks sit where the prices are: at the price over the scale, on three 
   assert.deepEqual(all(view.root, '.eng-tick').map((t) => t.style.getPropertyValue('--at')), ['0', '0.25', '0.5', '0.75', '1']);
 });
 
-test('a lot with one exit asks for one row of marks, and a lot with none for none', () => {
-  const one_ = { ...englishLot, dropouts: englishLot.dropouts.slice(0, 2) };
-  assert.equal(one(mountEnglishOf(one_).view.root, '.eng-plot').style.getPropertyValue('--rows'), '1');
-  const none = { ...englishLot, dropouts: englishLot.dropouts.slice(0, 1) };
-  assert.equal(one(mountEnglishOf(none).view.root, '.eng-plot').style.getPropertyValue('--rows'), '0');
+test('the room for the marks goes by the seats of the lot, not by how many of them leave', () => {
+  const rows = (lot) => one(mountEnglishOf(lot).view.root, '.eng-plot').style.getPropertyValue('--rows');
+  for (const n of [1, 2, 3]) assert.equal(rows({ ...englishLot, dropouts: englishLot.dropouts.slice(0, n) }), '3');
+  const two = [englishLot.hammer.winner, englishLot.dropouts.at(-1).seat];
+  assert.equal(rows({ ...englishLot, active: two, dropouts: englishLot.dropouts.slice(-1) }), '2', 'never more than there are seats');
 });
 
 test('the line for a screen reader follows the bar: the start, each exit, then the hammer', () => {
@@ -191,7 +208,7 @@ test('reduced motion: the bar jumps from exit to exit and never shows a price in
     fills.add(one(view.root, '.eng-fill').style.getPropertyValue('--fill'));
   }
   assert.deepEqual([...seen].sort((a, b) => a - b), ['20', '95', '140', '165']);
-  assert.equal(fills.size, 4);
+  assert.equal(fills.size, 5, 'empty while the bids wait, then from exit to exit');
   const smooth = mountEnglishOf(englishLot);
   const seenSmooth = new Set();
   for (let t = 0; t <= total; t += 0.04) {
@@ -220,12 +237,120 @@ test('an English lot that nobody entered shows the bar at rest and then says so'
   const m = indexModel(raw);
   const { view, draw } = mountEnglishOf(m.lot(1), { m });
   draw(0);
+  assert.equal(text(one(view.root, '.eng-live')), STR.english.intro(20), 'before the bids nothing says that nobody entered');
+  draw(0.001);
   assert.equal(text(one(view.root, '.eng-live')), '', 'nothing to announce while the bar is still at rest');
   draw(englishDuration(m.lot(1)));
   assert.equal(text(one(view.root, '.eng-live')), STR.english.nobody);
   assert.equal(text(one(view.root, '.verdict-main')), `🔨 ${STR.bids.unsold}`);
   assert.equal(visible(all(view.root, '.eng-mark')).length, 0);
   assert.ok(all(view.root, '.eng-chip').every((c) => c.classList.contains('is-skip')));
+});
+
+/** What of a tree is on the screen: without what is out of the page or shut, and, on a board that waits for the bids, without the ticks of its scale (style.css). */
+function picture(node, waiting = false) {
+  if (node.nodeType === 3) return node.data;
+  if (node.classList.contains('is-pending') || node.hasAttribute('hidden') || (waiting && node.classList.contains('eng-ticks'))) return '';
+  const inside = waiting || node.getAttribute('data-phase') === 'wait';
+  const attrs = [...node.attrs].map(([name, value]) => `${name}=${name === 'class' ? value.split(/\s+/).sort().join(' ') : value}`);
+  const style = [...node.style.props].map(([name, value]) => `${name}:${value}`);
+  return `<${node.localName} ${[...attrs, ...style].sort().join(' ')}>${node.childNodes.map((child) => picture(child, inside)).join('')}</>`;
+}
+
+/**
+ * A night in which the outcome of one English lot is another: every exit price, the winner and the
+ * price. `entry` says who takes part: 'same' as recorded, 'all' of the seats, or 'two' of them.
+ */
+function otherOutcome(raw, lotNo, entry = 'same') {
+  const copy = structuredClone(raw);
+  const lot = copy.timeline.find((t) => t.lot === lotNo);
+  if (entry === 'all') lot.dropouts.forEach((d) => { d.participated = true; });
+  if (entry === 'two') lot.dropouts.slice(0, -1).forEach((d) => Object.assign(d, { participated: false, price: 0 }));
+  const took = lot.dropouts.filter((d) => d.participated !== false);
+  // The first seat to leave wins instead, and the winner leaves where that seat did.
+  const [winner, next] = [lot.hammer.winner, took[0].seat];
+  took[0].seat = winner;
+  took.forEach((d, i) => {
+    d.price += 137 + 11 * i;
+    d.remaining = [...took.slice(i + 1).map((later) => later.seat), next].sort((a, b) => a - b);
+  });
+  const price = took.at(-1).price;
+  Object.assign(lot.hammer, { winner: next, price, payments: { [next]: price } });
+  for (const action of lot.actions) {
+    if (!String(action.phase).startsWith('english')) continue;
+    const exit = action.seat === next ? price + 271 : took.find((d) => d.seat === action.seat)?.price;
+    if (exit !== undefined) Object.assign(action, { value: exit, status: 'ok', reason: null });
+    else if (action.status !== 'abstain') action.value = 0;
+  }
+  return copy;
+}
+
+test('before the bids of an English lot of the seven nights nothing on the screen depends on how they end', () => {
+  let lots = 0;
+  for (const path of NIGHTS) {
+    const raw = loadNight(path);
+    const model = indexReplay(raw);
+    for (const { lot: lotNo, format } of model.lots) {
+      if (format !== 'english') continue;
+      const others = ['same', 'all', 'two'].map((entry) => indexReplay(otherOutcome(raw, lotNo, entry)));
+      for (const other of others) assert.notEqual(other.lot(lotNo).hammer.winner, model.lot(lotNo).hammer.winner);
+      for (const lens of [true, false]) {
+        const stages = [model, ...others].map((m) => {
+          const doc = new FakeDocument();
+          const root = doc.createElement('main');
+          const stage = createStage(doc, root, m);
+          stage.render(lotNo, lens);
+          return { root, stage };
+        });
+        const script = stages[0].stage.scriptOf(lotNo, lens);
+        const moments = [0, ...script.beats.filter((beat) => beat.kind === 'talk' || beat.kind === 'ask').map((beat) => beat.start + 0.01), script.bidStart];
+        for (const t of moments) {
+          const [a, ...rest] = stages.map(({ root, stage }) => {
+            stage.update(t);
+            assert.equal(one(root, '.eng-stage').getAttribute('data-phase'), 'wait');
+            return picture(root);
+          });
+          for (const b of rest) assert.equal(a, b, `${path} lot ${lotNo} lens ${lens} at ${t}`);
+          assert.ok(!a.includes(STR.english.chip.skip), `${path} lot ${lotNo}: who stays out is not told yet`);
+        }
+        stages.forEach(({ stage }) => stage.update(script.hammerAt));
+        const [end, ...ends] = stages.map(({ root }) => picture(root));
+        for (const other of ends) assert.notEqual(other, end, 'the hammer tells them apart');
+      }
+      lots += 1;
+    }
+  }
+  assert.equal(lots, 14);
+});
+
+test('once the bids start, a seat that gave no usable answer says why it stayed out', () => {
+  const chipsAndLog = (path, lotNo, t, options) => {
+    const model = indexReplay(loadNight(path));
+    const doc = new FakeDocument();
+    const root = doc.createElement('main');
+    const stage = createStage(doc, root, model);
+    stage.render(lotNo, true, options);
+    const script = options?.recap ? stage.recapScriptOf(lotNo) : stage.scriptOf(lotNo, true);
+    stage.update(t === 'start' ? script.bidStart + 0.001 : t);
+    const chip = (seat) => text(one(one(root, `.eng-chip[data-seat="${seat}"]`), '.eng-chip-state'));
+    const log = visible(all(root, '.eng-log-row')).map(text);
+    return { chip, log, name: (seat) => `「${model.codename(seat)}」` };
+  };
+  for (const [path, reason] of [[NIGHTS[1], '没有回应'], [NIGHTS[4], '超时']]) {
+    const { chip, log, name } = chipsAndLog(path, 9, 'start');
+    assert.equal(chip(4), `没有参加（${reason}）`);
+    assert.ok(log.includes(`4 号${name(4)}没有参加（${reason}）`), `${path}: ${log}`);
+    const before = chipsAndLog(path, 9, 0);
+    assert.deepEqual([before.chip(4), before.log], [STR.english.chip.in, []]);
+  }
+  // A seat that chose to stay out has nothing to add.
+  const { chip, log, name } = chipsAndLog(NIGHTS[1], 9, 'start');
+  assert.equal(chip(1), '没有参加');
+  assert.ok(log.includes(`1 号${name(1)}没有参加`), String(log));
+  // The three-minute version lists who stays out from the start.
+  const recap = chipsAndLog(NIGHTS[0], 1, 0, { recap: true });
+  assert.equal(recap.chip(4), STR.english.chip.skip);
+  assert.equal(recap.log.length, 1);
 });
 
 test('the markup of the bar holds only elements and attributes that are expected', () => {

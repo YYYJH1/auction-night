@@ -5,10 +5,13 @@ import { awardBasis, awardsFor, AWARD_KEYS, evidenceText, figureText, isAwardKey
 import { readFileSync } from 'node:fs';
 
 import { indexReplay } from '../../viewer/lib/replay.js';
+import { formatPageHash } from '../../viewer/lib/route.js';
 import { STR } from '../../viewer/lib/strings.js';
 import { mountAwards } from '../../viewer/ui/awards.js';
+import { createStage } from '../../viewer/ui/stage.js';
+import { withPage } from './app_harness.js';
 import { attributeValues, FakeDocument, serialize, tagNames } from './fake_dom.js';
-import { CLOCKS, fixture, hasHidden, MOCK, modelOf, PAYLOADS, poison, SEALED, strings, VIEWER } from './helpers.js';
+import { CLOCKS, fixture, hasHidden, loadFixture, loadNight, MOCK, modelOf, NIGHTS, PAYLOADS, poison, SEALED, strings, VIEWER } from './helpers.js';
 
 const sealed = modelOf(SEALED);
 const clocks = modelOf(CLOCKS);
@@ -497,4 +500,134 @@ test('text that the page draws on the awards page holds no control or invisible 
     assert.ok(!hasHidden(text(root)), key);
     for (const string of strings(awardsFor(model, { lens: true }))) assert.ok(!hasHidden(string), key);
   }
+});
+
+// ------------------------------------------------------------- the plans of the start
+
+const TITLE = '开场时他们是这么打算的';
+const LINK = '开场时各人怎么打算，写在颁奖页';
+const NOTE = '第 1 件开拍以前写下的，那时谁也不知道后面会怎样。';
+
+/** The awards page as the app mounts it, with the ranking on show unless said otherwise. */
+function night(model, { lens = true, revealed = true } = {}) {
+  const doc = new FakeDocument();
+  const parent = doc.createElement('div');
+  const view = mountAwards(doc, parent, model, { lens, revealed });
+  return { parent, view };
+}
+
+/** One entry of the block, as [rank, seat number, name, the paragraphs of the words]. */
+const entryOf = (li) => [
+  ...one(li, '.opening-seat').children.map(text),
+  one(li, '.opening-words').children.map((p) => [p.className, text(p)]),
+];
+
+/** The sealed night with a seat 5 that nobody ranked, and a part that names a lot for seat 2. */
+function openingNight() {
+  const raw = fixture(SEALED);
+  raw.scores = raw.scores.filter((score) => score.seat !== 5);
+  raw.reveal.thoughts.push({ lot: null, seat: 5, phase: 'plan', text: '长'.repeat(100) });
+  raw.reveal.plans[1].persona = '盯住第六件';
+  return indexReplay(raw);
+}
+
+test('the plans of the start stand under the ranking, in its order, the seats without a rank last', () => {
+  const model = openingNight();
+  const { parent, view } = night(model);
+  assert.deepEqual(parent.children.map((el) => el.className.split(' ')[0]), ['ranking', 'openings', 'awards']);
+  const block = one(parent, '.openings');
+  assert.equal(block.getAttribute('aria-label'), TITLE);
+  assert.equal(text(one(block, '.section-title')), TITLE);
+  assert.equal(text(one(block, '.page-note')), NOTE);
+  const entries = all(block, 'li.opening');
+  assert.deepEqual(entries.map((li) => li.getAttribute('data-seat')), ['3', '4', '1', '2', '5']);
+  const monologue = (seat) => ['opening-thought', sealed.planThought(seat).text];
+  assert.deepEqual(entries.map(entryOf), [
+    ['第 1 名', '3', sealed.codename(3), [monologue(3)]],
+    ['第 2 名', '4', sealed.codename(4), [monologue(4)]],
+    ['第 3 名', '1', sealed.codename(1), [monologue(1)]],
+    ['第 4 名', '2', sealed.codename(2), [monologue(2), ['opening-persona', '打算表现成：盯住第六件']]],
+    [STR.ranking.unranked, '5', sealed.codename(5), [['opening-thought', `${'长'.repeat(100)}……`]]],
+  ]);
+  view.destroy();
+  assert.equal(parent.children.length, 0);
+});
+
+test('a ranked seat that wrote nothing before the first lot has its row at its rank, saying so', () => {
+  for (const [path, seat, rank] of [[NIGHTS[1], 4, 4], [NIGHTS[2], 3, 1], [NIGHTS[4], 1, 1]]) {
+    const model = indexReplay(loadNight(path));
+    const entries = all(one(night(model).parent, '.openings'), 'li.opening');
+    assert.equal(entries.length, model.scores.filter((score) => score.rank !== null).length, path);
+    assert.deepEqual(entryOf(entries[rank - 1]), [`第 ${rank} 名`, String(seat), model.codename(seat), [['opening-none', '开场时他没有写下打算。']]], path);
+  }
+  assert.match(readFileSync(new URL('style.css', `file://${VIEWER}`), 'utf8'), /\.opening-none \{\s*color: var\(--muted\);/, 'in the quiet colour');
+});
+
+test('the plans of the start are told only with the lens on and the ranking on show', () => {
+  const model = openingNight();
+  for (const options of [{ lens: false }, { revealed: false }, { lens: false, revealed: false }]) {
+    const { parent } = night(model, options);
+    const label = JSON.stringify(options);
+    assert.equal(all(parent, '.openings').length, 0, label);
+    const words = text(parent) + [...attributeValues(parent)].map((a) => a.value).join('\n');
+    for (const word of [TITLE, NOTE, '盯住第六件', ...[1, 2, 3, 4].map((seat) => model.planThought(seat).text)]) {
+      assert.ok(!words.includes(word), `${label}: ${word}`);
+    }
+  }
+  const raw = fixture(SEALED);
+  delete raw.scores;
+  assert.equal(all(night(indexReplay(raw)).parent, '.openings').length, 0, 'a replay that ranks nobody');
+  raw.scores = fixture(SEALED).scores;
+  raw.reveal.thoughts = raw.reveal.thoughts.filter((t) => t.phase !== 'plan');
+  assert.equal(all(night(indexReplay(raw)).parent, '.openings').length, 0, 'nobody wrote anything before the first lot');
+});
+
+test('the lens switch of the awards page takes the plans of the start away and brings them back', () =>
+  withPage({}, async (page) => {
+    const body = JSON.stringify(loadFixture(SEALED));
+    await page.chooseFile({ size: body.length, text: async () => body });
+    page.navigate(formatPageHash('fixture-sealed-0001', 'awards'));
+    const blocks = () => page.el('page').querySelectorAll('.openings').length;
+    assert.equal(blocks(), 0, 'behind the gate');
+    page.el('page').querySelector('button.gate-open').dispatch('click');
+    assert.equal(blocks(), 1);
+    page.click('lens');
+    assert.equal(blocks(), 0);
+    assert.ok(!page.text('page').includes(TITLE));
+    page.click('lens');
+    assert.equal(blocks(), 1);
+  }));
+
+/** The stage of a lot after `time(stage)` seconds of its script, with the lens `lens`. */
+function lotPage(model, lotNo, { lens = true, time = (stage) => stage.durationOf(lotNo, lens) } = {}) {
+  const doc = new FakeDocument();
+  const root = doc.createElement('main');
+  const stage = createStage(doc, root, model);
+  stage.render(lotNo, lens);
+  stage.update(time(stage));
+  return root;
+}
+
+test('the ranking that the last lot ends with links to the plans of the start, and only with the lens on', () => {
+  const root = lotPage(sealed, 4);
+  const link = one(root, '.ranking .openings-link');
+  assert.equal(link.localName, 'a');
+  assert.equal(text(link), LINK);
+  assert.equal(link.getAttribute('href'), '#/n/fixture-sealed-0001/awards');
+  assert.deepEqual(one(root, '.ranking').children.map((el) => el.className.split(' ')[0]), ['section-title', 'rank-table', 'page-note', 'openings-more']);
+  assert.equal(all(root, '.openings').length, 0, 'the block itself is on the awards page');
+  for (const seat of [1, 2, 3, 4]) assert.ok(!text(root).includes(sealed.planThought(seat).text), `seat ${seat}`);
+
+  const dark = lotPage(sealed, 4, { lens: false });
+  assert.equal(all(dark, '.ranking').length, 1);
+  assert.equal(all(dark, 'a').length, 0);
+  assert.ok(!text(dark).includes(LINK));
+  assert.equal(all(lotPage(sealed, 3), 'a').length, 0, 'the other lots have no ranking');
+  assert.equal(all(lotPage(sealed, 4, { time: () => 0 }), 'a').length, 0, 'nor the last lot before it has played out');
+
+  const raw = fixture(SEALED);
+  raw.reveal.thoughts = raw.reveal.thoughts.filter((t) => t.phase !== 'plan');
+  const none = lotPage(indexReplay(raw), 4);
+  assert.equal(all(none, '.ranking').length, 1);
+  assert.equal(all(none, 'a').length, 0, 'nothing to read there');
 });

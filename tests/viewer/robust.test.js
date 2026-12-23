@@ -79,7 +79,9 @@ function playThrough(model) {
       for (const t of [0, end * 0.25, end * 0.5, end * 0.75, end]) stage.update(t);
       for (const tag of tagNames(root)) assert.ok(/^[a-z0-9]+$/.test(tag), tag);
       const markup = serialize(root);
-      for (const needle of ['<img', '<script', '<svg', '<iframe', '<a ', '<style']) assert.ok(!markup.includes(needle), needle);
+      for (const needle of ['<img', '<script', '<svg', '<iframe', '<style']) assert.ok(!markup.includes(needle), needle);
+      // The one link of the stage is the one under the ranking, to the awards page.
+      for (const a of root.querySelectorAll('a')) assert.equal(a.getAttribute('class'), 'openings-link');
     }
   }
 }

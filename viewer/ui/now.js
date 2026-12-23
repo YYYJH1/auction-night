@@ -1,17 +1,19 @@
 // The panel under the lot card that says what is going on now: who is speaking and what they
 // say, then who might take the lot (ui/bet.js, or the card of the question, ui/guess.js), then
 // the bids as they are shown, each next to what that seat had said, and after the hammer the
-// result and what one seat wrote in private for the lot (ui/mind.js). When the envelopes of
-// several bids of nothing open together, the panel names those seats instead. The button that
-// takes the page on stays in the same place at the top right, so a viewer can click through
-// without moving. It is there on the lot card too, which can take a while to read. The word on a
-// line of a pledge made on the lot has a note (ui/note.js). Under the words of a seat, the pledges
-// it made on earlier lots about this one stand as plain lines, except in the three-minute version.
+// result, then what one seat had planned for the lot and what it wrote in private for it
+// (ui/mind.js). When the envelopes of several bids of nothing open together, the panel names
+// those seats instead. The button that takes the page on stays in the same place at the top
+// right, so a viewer can click through without moving. It is there on the lot card too, which can
+// take a while to read. The word on a line of a pledge made on the lot has a note (ui/note.js).
+// Under the words of a seat, the pledges it made on earlier lots about this one stand as plain
+// lines, except in the three-minute version.
 //
 // The DOM is built once per lot. update() runs every frame and only changes classes, attributes
 // and text. All the lines are there from the start, stacked on one another, so that the longest
 // one sets the height and the page does not jump from line to line. Until the hammer has fallen
-// the panel holds no text that says how the lot ends, and none that was written in private.
+// the panel holds no text that says how the lot ends, and none that was written in private; nor,
+// before the bids start, does its sentence tell who stays out of them (anim/english.js).
 
 import { bidNotes } from '../anim/envelopes.js';
 import { clear, h, setAttr, setText, toggle } from '../lib/dom.js';

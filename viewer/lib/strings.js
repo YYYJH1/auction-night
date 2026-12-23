@@ -101,7 +101,7 @@ export const STR = Object.freeze({
     void: '这一件流拍了，不算。',
   }),
 
-  // After the hammer the panel shows what one seat wrote in private for the lot.
+  // After the hammer the panel shows what one seat had planned for the lot and wrote in private.
   mind: Object.freeze({
     label: '选手当时怎么想',
     said: '嘴上说',
@@ -111,6 +111,18 @@ export const STR = Object.freeze({
     exit: (n) => `退出价 ${n}`,
     grab: (n) => `出手价 ${n}`,
     more: (n) => `改价时还有 ${n} 段独白，全文在下面的公开频道里。`,
+    // The first line of a seat: what it had planned for the lot and what it did (planLine in
+    // lib/lens.js). The amount is the most that the seat meant to spend, or, in the nights whose
+    // planned amounts split the budget, what it set aside for the lot. What it did is told in the
+    // words over the column (bidWords), and for a winner that paid less, with what it paid.
+    plan: '原计划',
+    priority: (stars) => `重视程度 ${stars}`,
+    atMost: (n) => `最多花 ${n}`,
+    setAside: (n) => `留了 ${n}`,
+    actually: (words) => `实际${words}`,
+    paid: (n) => `付了 ${n}`,
+    noBid: '实际没有出价',
+    join: (parts) => parts.join('，'),
   }),
 
   // What a word means for the lot on show, one line beside it when it comes up for the first time
@@ -185,6 +197,15 @@ export const STR = Object.freeze({
       body: '看完最后一件，或者看完三分钟版，名次会自动出现在这里。也可以现在就看。',
       open: '现在看名次',
     }),
+  }),
+
+  // What each seat planned before the first lot: under the ranking on the awards page, and the
+  // link to it under the ranking that the last lot ends with (ui/openings.js).
+  startPlans: Object.freeze({
+    title: '开场时他们是这么打算的',
+    note: '第 1 件开拍以前写下的，那时谁也不知道后面会怎样。',
+    none: '开场时他没有写下打算。',
+    link: '开场时各人怎么打算，写在颁奖页',
   }),
 
   // The secret missions that a lot settled, told once its hammer has fallen (lib/missions.js).
@@ -506,20 +527,17 @@ export const STR = Object.freeze({
 
   lens: Object.freeze({
     label: '底牌镜头',
-    on: '底牌镜头已开。选手当时没看到的估值、预算、任务和作战计划现在就能看，每件的内心独白等落槌以后再看。',
+    on: '底牌镜头已开。各座位的估值、剩余预算和秘密任务现在就能看，他们打算花多少、当时怎么想，等落槌以后再看。',
+    // In the three-minute version, which never tells what a seat had planned.
+    onRecap: '底牌镜头已开。各座位的估值、剩余预算和秘密任务现在就能看，当时怎么想，等落槌以后再看。',
     off: '底牌镜头已关：每件拍品只显示选手当时看得到的公开信息。',
     value: (n) => `估值 ${n}`,
     appraisal: (n) => `鉴定价 ${n}`,
     purse: (n) => `开场预算 ${n}`,
-    // The button on a seat card that opens the rest of what the seat knew.
-    more: '任务和计划',
-    morePlan: '计划',
-    plan: (stars, budget, split) => {
-      const parts = [];
-      if (stars) parts.push(stars);
-      if (budget !== null) parts.push(split ? `留了 ${budget}` : `最多花 ${budget}`);
-      return parts.length === 0 ? '' : `计划 ${parts.join('，')}`;
-    },
+    // The button on a seat card that opens the rest of what the seat had in hand, named by its
+    // secret mission, or, for a seat without one, by the part it means to play.
+    more: '秘密任务',
+    morePersona: '人设',
     persona: (text) => `打算表现成：${text}`,
     collector: (need, tag) => `任务（收藏家）：拍到 ${need ?? '?'} 件「${tag ?? '?'}」标签的拍品`,
     shill: (lot, threshold) =>
@@ -536,7 +554,6 @@ export const STR = Object.freeze({
     },
     noCard: '没有这个座位的底牌记录。',
     phases: Object.freeze({
-      plan: '开场独白',
       talk: '喊话时',
       english_init: '初报退出价时',
       english_revise: '改价时',

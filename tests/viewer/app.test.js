@@ -342,7 +342,7 @@ test('the lens switch rebuilds the stage without and with the hole cards', () =>
 test('the lens is on when a night opens', () =>
   withPage(loaded(), async (page) => {
     assert.equal(page.el('lens').getAttribute('aria-checked'), 'true');
-    assert.ok(page.text('stage').includes('选手当时没看到'));
+    assert.ok(page.text('stage').includes(STR.lens.on));
   }));
 
 test('switching the lens keeps the lot, and the place in it', () =>

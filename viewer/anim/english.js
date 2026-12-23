@@ -11,6 +11,12 @@
 // hole-card lens may show it. frameAt only returns it when ctx.lens is true, and only from the
 // hammer on. The length of the animation and the picture without the lens do not depend on it.
 //
+// At time 0 and before, the bids have not started and the picture waits: the price stands at its
+// start and every seat is still in, because who stays out is part of how the bids go. The bar is
+// not filled, as its scale comes from the result; the style sheet keeps the ticks of the scale off
+// the screen for the same reason. ctx.waits false, for the three-minute version, draws time 0 as
+// the start of the bids instead.
+//
 // frameAt(lot, t, ctx) returns the whole picture at time t (seconds at normal speed) and draws
 // nothing. english_view.js turns a frame into DOM. The lot is a timeline entry of the replay,
 // raw or indexed (an indexed lot also knows its reserve price).
@@ -61,6 +67,23 @@ export function seatsOf(lot) {
 /** The seats that did not take part (announced at price 0), in the order announced. */
 export function skipsOf(lot) {
   return (lot.dropouts ?? []).filter((d) => !takesPart(d)).map((d) => toSeat(d.seat)).filter((s) => s !== null);
+}
+
+/**
+ * Why seats did not take part, as far as the replay says: a Map from the seat to the reason of its
+ * last English action, for the seats of skipsOf whose last one was an abstention with a reason.
+ */
+export function skipReasonsOf(lot) {
+  const skips = new Set(skipsOf(lot));
+  const theirs = (lot.actions ?? [])
+    .filter((a) => skips.has(a.seat) && ENGLISH_PHASES.has(a.phase))
+    .sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
+  const reasons = new Map();
+  for (const action of theirs) {
+    if (action.status === 'abstain' && action.reason) reasons.set(action.seat, action.reason);
+    else reasons.delete(action.seat);
+  }
+  return reasons;
 }
 
 /**
@@ -191,9 +214,10 @@ export function hammerAt(lot, rest) {
 
 /**
  * The picture at time t. Fields:
- *   phase       'intro' | 'climb' | 'hold' | 'verdict' | 'done'
+ *   phase       'wait' | 'intro' | 'climb' | 'hold' | 'verdict' | 'done'
  *   price       the price on the bar now, whole coins; settled the price of the last stop reached
- *   fill        price / top, 0..1; settledFill the same for settled (for reduced motion)
+ *   fill        price / top, 0..1; settledFill the same for settled (for reduced motion); both 0
+ *               while the picture waits
  *   shown       how many exit marks have been reached; rowsShown how many log rows are due
  *   seats       one per seat of the lot: {seat, state: 'in'|'left'|'skip'|'won', left_at}
  *   standing    how many seats are still in the lot (not skipped, not left)
@@ -210,6 +234,7 @@ export function frameAt(lot, t, ctx = {}) {
   const at = clamp(Number.isFinite(t) ? t : 0, 0, plan.total);
   const verdict = verdictOf(lot);
   const hammered = at >= plan.verdictAt;
+  const waiting = at === 0 && ctx.waits !== false;
 
   let price = plan.start;
   let settled = plan.start;
@@ -233,7 +258,7 @@ export function frameAt(lot, t, ctx = {}) {
   const left = new Map(exitsDone.map((s) => [s.seat, s.price]));
   const seats = plan.seats.map((seat) => {
     let state = 'in';
-    if (plan.skips.includes(seat)) state = 'skip';
+    if (plan.skips.includes(seat) && !waiting) state = 'skip';
     else if (left.has(seat)) state = 'left';
     else if (hammered && seat === verdict.winner) state = 'won';
     return { seat, state, left_at: state === 'left' ? left.get(seat) : null };
@@ -241,7 +266,8 @@ export function frameAt(lot, t, ctx = {}) {
   const final = exitsDone.at(-1) ?? null;
 
   let phase = 'done';
-  if (at < TIMING.intro) phase = 'intro';
+  if (waiting) phase = 'wait';
+  else if (at < TIMING.intro) phase = 'intro';
   else if (!hammered) phase = moving ? 'climb' : 'hold';
   else if (at < plan.verdictEnd) phase = 'verdict';
 
@@ -251,10 +277,10 @@ export function frameAt(lot, t, ctx = {}) {
     phase,
     price,
     settled,
-    fill: price / plan.top,
-    settledFill: settled / plan.top,
+    fill: waiting ? 0 : price / plan.top,
+    settledFill: waiting ? 0 : settled / plan.top,
     shown: exitsDone.length,
-    rowsShown: plan.rows.filter((row) => row.at <= at).length,
+    rowsShown: waiting ? 0 : plan.rows.filter((row) => row.at <= at).length,
     seats,
     standing: seats.filter((s) => s.state === 'in' || s.state === 'won').length,
     last: final === null ? null : { seat: final.seat, price: final.price, remaining: final.remaining },

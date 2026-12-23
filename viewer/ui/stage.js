@@ -8,7 +8,8 @@
 // the lot of the question (lib/guess.js) the overlay is filled in only when the hammer falls:
 // until then the DOM of that lot holds no number that says how it ends.
 // Beside the lot card stand the running earnings (with the lens on), and under it, once the last
-// lot has played out, the ranking of the night.
+// lot has played out, the ranking of the night, with a link to what the seats planned at the start
+// (with the lens on too).
 // The stage owns the scripts of each lot, so the page asks it how long a lot lasts (and, for the
 // highlights and the three-minute version, where in the lot a moment is), and the small state
 // that outlives a lot (whether the glossary is open, which seat cards are open, which lot
@@ -39,6 +40,7 @@ import { STR } from '../lib/strings.js';
 import { mountChat } from './chat.js';
 import { createNotes } from './note.js';
 import { mountNow } from './now.js';
+import { openingsLink } from './openings.js';
 import { mountOverlay } from './overlay.js';
 import { mountRanking } from './ranking.js';
 import { mountOpeningCard } from './review.js';
@@ -177,7 +179,7 @@ export function createStage(doc, root, model, options = {}) {
       doc,
       'p',
       { class: lens ? 'lens-note is-on' : 'lens-note is-off', role: 'status' },
-      veiled ? STR.guess.lensNote : lens ? STR.lens.on : STR.lens.off,
+      veiled ? STR.guess.lensNote : lens ? (recap ? STR.lens.onRecap : STR.lens.on) : STR.lens.off,
     );
     root.appendChild(note);
     if (opening === true && lotNo === model.lotNos[0]) mountOpeningCard(doc, root, model);
@@ -225,10 +227,11 @@ export function createStage(doc, root, model, options = {}) {
    * Write the ranking of the night when the last lot has played out, and take it away on the way
    * back. It comes into view when the lot ends before the eyes of the reader, not when a lot is
    * drawn already over; a reader whose window is already below the bids is reading on, and one who
-   * has scrolled up by hand in this lot is left there too.
+   * has scrolled up by hand in this lot is left there too. What the seats planned for the night is
+   * told on the awards page, which the ranking links to.
    */
   function showFinale(done, tally) {
-    const { finale, bids, ended } = current;
+    const { finale, bids, ended, lens } = current;
     current.ended = done;
     if (done === (ended === true)) return;
     toggle(finale, 'is-pending', !done);
@@ -237,6 +240,8 @@ export function createStage(doc, root, model, options = {}) {
       return;
     }
     const { root: ranking } = mountRanking(doc, finale, model, { tally });
+    const link = lens ? openingsLink(doc, model) : null;
+    if (link !== null) ranking.appendChild(link);
     if (ended === null || typeof ranking.scrollIntoView !== 'function') return;
     if (hasScrolledUp() || bids.getBoundingClientRect?.().bottom <= 0) return;
     ranking.scrollIntoView({ block: 'nearest', behavior: reduceMotion ? 'auto' : 'smooth' });
@@ -255,6 +260,8 @@ export function createStage(doc, root, model, options = {}) {
       trueValue: model.reveal.true_values[current.lotNo] ?? null,
       lens: current.lens,
       rest: current.rest,
+      // The three-minute version shows the board from the start of the bids, in all its beats.
+      waits: !current.recap,
     });
     current.chat.update(state, frame);
     current.seats.update(state, frame);

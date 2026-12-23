@@ -3,6 +3,7 @@
 // that go with monologues and ties.
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { envelopeOrder, layout } from '../../viewer/anim/envelopes.js';
@@ -16,7 +17,7 @@ import { STR } from '../../viewer/lib/strings.js';
 import { createStage } from '../../viewer/ui/stage.js';
 import { withPage } from './app_harness.js';
 import { FakeDocument, serialize } from './fake_dom.js';
-import { CLOCKS, fixture, loadFixture, loadNight, modelOf, NIGHTS, SEALED } from './helpers.js';
+import { CLOCKS, fixture, loadFixture, loadNight, modelOf, NIGHTS, SEALED, VIEWER } from './helpers.js';
 
 const sealed = modelOf(SEALED);
 const clocks = modelOf(CLOCKS);
@@ -57,6 +58,7 @@ test('after the hammer one seat at a time, the winner first, with what it said, 
   const reading = sealed.guess(1, 4);
   const line = sealed.lot(1).talk.find((t) => t.seat === 4);
   assert.deepEqual(rows(mind()), [
+    [STR.mind.plan, '重视程度 ★★★，最多花 90，实际出价 74'],
     [STR.mind.said, line.text],
     [STR.mind.thought, wholeThought(thought(sealed, 1, 4, 'talk'))],
     // The first reading on show has its sentence under it (lib/notes.js).
@@ -74,7 +76,7 @@ test('after the hammer one seat at a time, the winner first, with what it said, 
   stage.update(end, { mind: 3 });
   assert.equal(speaker(mind()), 3);
   assert.equal(text(one(mind(), '.mind-num')), STR.bids.abstain, 'seat 3 gave no bid');
-  assert.deepEqual(rows(mind()).map(([term]) => term), [STR.mind.said, STR.mind.thought, STR.mind.read], 'no monologue with a bid');
+  assert.deepEqual(rows(mind()).map(([term]) => term), [STR.mind.plan, STR.mind.said, STR.mind.thought, STR.mind.read], 'no monologue with a bid');
   stage.update(end, { mind: 6 });
   assert.equal(speaker(mind()), 4, 'a seat that wrote nothing cannot be shown');
 
@@ -83,6 +85,7 @@ test('after the hammer one seat at a time, the winner first, with what it said, 
   assert.ok(pending(mind()));
   assert.equal(all(mind(), 'dt').length, 0);
   assert.ok(!text(root).includes(thought(sealed, 1, 2, 'sealed')), 'nor anywhere else');
+  assert.ok(!text(root).includes(STR.mind.plan));
 });
 
 test('a winner with nothing written gives way to the highest bid, the lower number on a tie', () => {
@@ -138,6 +141,37 @@ test('the number over the words speaks the terms of the format, and says when it
   assert.ok(pending(one(blind.mind(), '.now-all')));
 });
 
+test('a press on another seat brings the row that names it back on the screen, and nothing else does', () => {
+  const doc = new FakeDocument();
+  const root = doc.createElement('main');
+  const calls = [];
+  let end = 0;
+  const stage = createStage(doc, root, sealed, { act: (action) => stage.update(end, { mind: action.seat }) });
+  const open = (lotNo) => {
+    stage.render(lotNo, true);
+    end = stage.durationOf(lotNo, true);
+    one(root, '.mind-who').scrollIntoView = (how) => calls.push([speaker(one(root, '.now-mind')), how]);
+  };
+  open(1);
+  // Playing, dragging the bar and drawing the words scroll nothing.
+  for (const t of [0, end, end / 2, end]) stage.update(t);
+  assert.deepEqual(calls, []);
+  one(root, '.mind-pick[data-seat="1"]').dispatch('click');
+  assert.deepEqual(calls, [[1, { block: 'nearest' }]], 'once the words of the seat are in, and not smoothly');
+  open(2);
+  stage.update(end);
+  assert.equal(calls.length, 1, 'another lot scrolls nothing');
+});
+
+test('that row stops below the bar where the bar stays at the top of the screen, as the panel does', () => {
+  const css = readFileSync(new URL('style.css', `file://${VIEWER}`), 'utf8');
+  assert.match(css, /\.mind-who \{[^}]*scroll-margin-top: calc\(var\(--topbar-h\) \+ 12px\);/);
+  for (const media of ['max-width: 860px', 'max-height: 520px']) {
+    const rule = new RegExp(`@media \\(${media}\\) \\{(?:(?!@media)[\\s\\S])*?\\.now,\\s*\\.mind-who \\{\\s*scroll-margin-top: 12px;`);
+    assert.match(css, rule, media);
+  }
+});
+
 test('on the page the buttons change the seat, and another lot starts from its own again', () =>
   withPage(
     {
@@ -164,6 +198,156 @@ test('on the page the buttons change the seat, and another lot starts from its o
       assert.equal(speaker(mind()), 4, 'back on lot 1: the winner again');
     },
   ));
+
+// ------------------------------------------------------------------- what had been planned
+
+const STARS = ['☆☆☆', '★☆☆', '★★☆', '★★★'];
+const BIDDING = ['english_init', 'english_revise', 'dutch', 'sealed'];
+
+/**
+ * The line on the plan of one seat at one lot, worked out from the replay file alone, or null for
+ * a seat that planned nothing for it.
+ */
+function planFromFile(raw, lotNo, seat) {
+  const plan = raw.reveal.plans.find((p) => p.seat === seat);
+  if (plan === undefined) return null;
+  const parts = [];
+  const level = plan.priorities[lotNo - 1] ?? null;
+  const amount = plan.budget_plan[lotNo - 1] ?? null;
+  if (level !== null) parts.push(`重视程度 ${STARS[level]}`);
+  const split = ['zh-v2', 'zh-v2-plan'].includes(raw.manifest.prompt_template_version);
+  if (amount !== null) parts.push(split ? `留了 ${amount}` : `最多花 ${amount}`);
+  if (parts.length === 0) return null;
+  const lot = raw.timeline.find((t) => t.lot === lotNo);
+  const last = lot.actions
+    .filter((a) => a.seat === seat && BIDDING.includes(a.phase))
+    .sort((a, b) => a.seq - b.seq)
+    .at(-1);
+  const value = lot.hammer.bids?.[seat] ?? last?.value;
+  if (last?.status === 'abstain') parts.push('实际没有出价');
+  else if (Number.isInteger(value)) {
+    const word = { english: '退出价', dutch: '出手价' }[lot.format] ?? '出价';
+    parts.push(lot.format === 'english' && value === 0 ? '实际没有参加' : `实际${word} ${value}`);
+    const paid = lot.hammer.winner === seat && !lot.hammer.unsold ? lot.hammer.payments[seat] : undefined;
+    if (paid < value) parts.push(`付了 ${paid}`);
+  }
+  return parts.join('，');
+}
+
+test('the line on the plan of every seat at every lot of the seven nights, worked out again from the file', () => {
+  let lines = 0;
+  for (const path of NIGHTS) {
+    const raw = loadNight(path);
+    const model = indexReplay(raw);
+    const doc = new FakeDocument();
+    const root = doc.createElement('main');
+    const stage = createStage(doc, root, model);
+    for (const lot of model.lots) {
+      stage.render(lot.lot, true);
+      const end = stage.durationOf(lot.lot, true);
+      for (const seat of model.seatNos) {
+        const expected = planFromFile(raw, lot.lot, seat);
+        if (expected === null) continue;
+        const label = `${path} lot ${lot.lot} seat ${seat}`;
+        stage.update(end, { mind: seat });
+        const block = one(root, '.now-mind');
+        assert.equal(speaker(block), seat, label);
+        assert.deepEqual(rows(block)[0], ['原计划', expected], label);
+        lines += 1;
+      }
+    }
+  }
+  // Six model seats a night, five or six of which handed in a plan, each for twelve lots.
+  assert.equal(lines, 468);
+});
+
+test('a winner that paid less than it bid says what it paid, and nobody else does', () => {
+  const night = (path) => indexReplay(loadNight(path));
+  const said = (model, lotNo, seat) => {
+    const { stage, end, mind } = hammered(model, lotNo);
+    stage.update(end, { mind: seat });
+    assert.equal(speaker(mind()), seat);
+    return [text(one(mind(), '.mind-num')), rows(mind())[0]];
+  };
+  const demo = night(NIGHTS[0]);
+  assert.deepEqual([demo.lot(10).hammer.winner, demo.lot(10).hammer.payments[3]], [3, 65]);
+  const [bid, [term, line]] = said(demo, 10, 3);
+  assert.deepEqual([bid, term, line.split('，').slice(-2)], [STR.now.bid(95), STR.mind.plan, ['实际出价 95', '付了 65']]);
+  const r0 = night(NIGHTS[1]);
+  assert.deepEqual([r0.lot(9).format, r0.lot(9).hammer.winner, r0.lot(9).hammer.payments[5]], ['english', 5, 14]);
+  assert.deepEqual(said(r0, 9, 5), ['退出价 140', ['原计划', '重视程度 ★☆☆，最多花 120，实际退出价 140，付了 14']]);
+  // The winner of an all-pay auction pays what it bid; no other seat is told what it paid.
+  const winner = r0.lot(3).hammer.winner;
+  assert.equal(r0.lot(3).hammer.payments[winner], r0.lot(3).hammer.bids[winner]);
+  const { stage, end, mind } = hammered(r0, 3);
+  for (const seat of picks(mind())) {
+    stage.update(end, { mind: seat });
+    assert.ok(!rows(mind())[0][1].includes('付了'), `seat ${seat}`);
+  }
+});
+
+test('an English exit of 0 is told as no part in the auction, over the words and on the plan', () => {
+  const { stage, end, mind } = hammered(indexReplay(loadNight(NIGHTS[1])), 9);
+  stage.update(end, { mind: 1 });
+  assert.equal(text(one(mind(), '.mind-num')), '没有参加');
+  assert.ok(rows(mind())[0][1].endsWith('，实际没有参加'), rows(mind())[0][1]);
+});
+
+/** The rows on one seat in the panel of a lot with its hammer down, after `change` to the sealed night. */
+function seatRows(lotNo, seat, change) {
+  const raw = fixture(SEALED);
+  change?.(raw);
+  const { stage, end, mind } = hammered(indexReplay(raw), lotNo);
+  stage.update(end, { mind: seat });
+  assert.equal(speaker(mind()), seat);
+  return rows(mind());
+}
+
+test('the line on the plan says what was to be spent, or what was set aside, and what was bid', () => {
+  assert.deepEqual(seatRows(4, 1)[0], ['原计划', '重视程度 ★★★，最多花 220，实际出价 190']);
+  assert.deepEqual(seatRows(4, 1, (raw) => { raw.manifest.prompt_template_version = 'zh-v2'; })[0], ['原计划', '重视程度 ★★★，留了 220，实际出价 190']);
+  // An English auction says where the seat left.
+  const english = hammered(clocks, 1);
+  english.stage.update(english.end, { mind: 1 });
+  assert.deepEqual(rows(english.mind())[0], ['原计划', '重视程度 ★☆☆，最多花 60，实际退出价 95']);
+  assert.deepEqual(seatRows(1, 3)[0], ['原计划', '重视程度 ☆☆☆，最多花 0，实际没有出价']);
+});
+
+test('what the replay does not say is left out of the line on the plan', () => {
+  const plan = (raw) => raw.reveal.plans.find((p) => p.seat === 1);
+  assert.deepEqual(seatRows(1, 1, (raw) => { plan(raw).budget_plan[0] = null; })[0], ['原计划', '重视程度 ☆☆☆，实际出价 30']);
+  assert.deepEqual(seatRows(1, 1, (raw) => { plan(raw).priorities[0] = null; })[0], ['原计划', '最多花 0，实际出价 30']);
+  const unrecorded = seatRows(1, 1, (raw) => {
+    raw.timeline[0].actions = raw.timeline[0].actions.filter((a) => a.seat !== 1);
+    delete raw.timeline[0].hammer.bids[1];
+  });
+  assert.deepEqual(unrecorded[0], ['原计划', '重视程度 ☆☆☆，最多花 0']);
+  const nothing = (raw) => {
+    plan(raw).priorities = [];
+    plan(raw).budget_plan = [];
+  };
+  assert.equal(seatRows(1, 1, nothing)[0][0], STR.mind.said, 'neither stars nor an amount: no line');
+  assert.equal(seatRows(1, 1, (raw) => { raw.reveal.plans = raw.reveal.plans.filter((p) => p.seat !== 1); })[0][0], STR.mind.said);
+});
+
+test('a seat that the cost cap skipped wrote nothing, and is listed with what it had planned', () => {
+  const muted = (raw) => {
+    Object.assign(raw.timeline[0].actions.find((a) => a.seat === 3), { status: 'abstain', reason: 'budget_aborted' });
+    raw.reveal.thoughts = raw.reveal.thoughts.filter((t) => t.lot !== 1 || t.seat !== 3);
+    raw.reveal.guesses = raw.reveal.guesses.filter((g) => g.lot !== 1 || g.seat !== 3);
+    raw.timeline[0].talk = raw.timeline[0].talk.filter((t) => t.seat !== 3);
+  };
+  assert.deepEqual(seatRows(1, 3, muted), [['原计划', '重视程度 ☆☆☆，最多花 0，实际没有出价']]);
+  const raw = fixture(SEALED);
+  muted(raw);
+  const { stage, end, mind } = hammered(indexReplay(raw), 1);
+  assert.deepEqual(picks(mind()), [1, 2, 3, 4]);
+  stage.update(end, { mind: 3 });
+  assert.equal(text(one(mind(), '.mind-num')), STR.bids.muted);
+  // Without a plan there is nothing to list it with.
+  raw.reveal.plans = raw.reveal.plans.filter((p) => p.seat !== 3);
+  assert.deepEqual(picks(hammered(indexReplay(raw), 1).mind()), [1, 2, 4]);
+});
 
 // -------------------------------------------------------------------------- the pledges
 

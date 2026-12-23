@@ -198,6 +198,7 @@ button:disabled {
 .file-btn:focus-within,
 .light-link:focus-visible,
 .recap-go:focus-visible,
+.openings-link:focus-visible,
 .lot-link:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
@@ -856,6 +857,8 @@ button.chip.term:focus-visible {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 10px;
+  /* A press on another seat brings this row into view: below the bar, which stays at the top. */
+  scroll-margin-top: calc(var(--topbar-h) + 12px);
 }
 
 .mind-speaker {
@@ -1275,8 +1278,7 @@ button.chip.term:focus-visible {
   flex-basis: 100%;
 }
 
-.th-persona,
-.th-mono {
+.th-persona {
   color: var(--muted);
 }
 
@@ -1716,6 +1718,11 @@ button.chip.term:focus-visible {
 .eng-ticks {
   top: 100%;
   height: 22px;
+}
+
+/* Until the bids start: the scale runs to a price that the result sets. */
+.eng-stage[data-phase='wait'] .eng-ticks {
+  visibility: hidden;
 }
 
 .eng-tick {
@@ -2928,7 +2935,8 @@ html {
 
 @media (max-width: 860px) {
   /* The bar scrolls away here, so nothing hides the top of the panel. */
-  .now {
+  .now,
+  .mind-who {
     scroll-margin-top: 12px;
   }
 
@@ -3024,7 +3032,8 @@ html {
     max-height: none;
   }
 
-  .now {
+  .now,
+  .mind-who {
     scroll-margin-top: 12px;
   }
 }
@@ -3165,7 +3174,8 @@ html {
   .btn,
   .view-link,
   .recap-go,
-  .gate-open {
+  .gate-open,
+  .openings-link {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -3540,8 +3550,92 @@ html {
 }
 
 .page-view > .gate,
-.page-view > .ranking {
+.page-view > .ranking,
+.page-view > .openings {
   margin: 0 0 20px;
+}
+
+/* What each seat planned before the first lot (ui/openings.js): under the ranking on the awards
+   page, and a link to it under the ranking that the last lot ends with. A seat stands on the left
+   of its words, and above them on a phone. */
+.openings {
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--thought);
+  border-radius: 14px;
+  background: var(--panel);
+}
+
+.openings .section-title {
+  font-size: 15px;
+}
+
+.opening-list {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.opening {
+  display: grid;
+  grid-template-columns: 170px minmax(0, 1fr);
+  gap: 4px 14px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+.opening:last-child {
+  padding-bottom: 0;
+}
+
+.opening-seat {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: flex-start;
+  gap: 4px 6px;
+  min-width: 0;
+  margin: 0;
+  font-size: 14px;
+}
+
+.opening-rank {
+  color: var(--muted);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.opening-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.opening-words {
+  min-width: 0;
+  font-size: 14px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.opening-words p {
+  margin: 0;
+}
+
+.opening-words p + p {
+  margin-top: 4px;
+}
+
+.opening-persona,
+.opening-none {
+  color: var(--muted);
+}
+
+.openings-more {
+  margin: 8px 0 0;
+}
+
+.openings-link {
+  color: var(--accent);
 }
 
 /* One column below 860 px: the earnings follow the panel, so that the panel sits no lower than it
@@ -3578,7 +3672,8 @@ html {
 
   .ranking .section-title,
   .rank-note,
-  .rank-tally {
+  .rank-tally,
+  .openings-more {
     margin-left: 4px;
   }
 
@@ -3595,5 +3690,11 @@ html {
 @media (max-height: 520px) {
   .ranking {
     scroll-margin-top: 12px;
+  }
+}
+
+@media (max-width: 640px) {
+  .opening {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

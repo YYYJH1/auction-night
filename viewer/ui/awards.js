@@ -1,7 +1,8 @@
-// The awards page: the ranking of the night, then one card per award, then the findings of the
-// judges and the program (broken pledges, false claims, collusion; ui/verdicts.js), then the
-// reference list of the bots. The ranking tells how the night ended, so a gate stands in its
-// place until the night has been watched or the reader opens it.
+// The awards page: the ranking of the night, what each seat planned before the first lot
+// (ui/openings.js, with the lens on), then one card per award, then the findings of the judges and
+// the program (broken pledges, false claims, collusion; ui/verdicts.js), then the reference list of
+// the bots. The ranking tells how the night ended, so a gate stands in its place until the night
+// has been watched or the reader opens it; the plans come with the ranking.
 //
 // Every card says the rule the award is judged by and its lower limit, then what the replay
 // recorded: the winners and the figure that decided it, or "vacant this night" with the limit
@@ -15,6 +16,7 @@ import { seatInfo } from '../lib/format.js';
 import { rankingOf } from '../lib/standings.js';
 import { STR } from '../lib/strings.js';
 import { mountGate } from './gate.js';
+import { mountOpenings } from './openings.js';
 import { mountRanking } from './ranking.js';
 import { mountVerdicts } from './verdicts.js';
 
@@ -89,7 +91,8 @@ function mountNight(doc, parent, model, { revealed = false, onReveal = () => {},
 /**
  * Mount the awards page under `parent`.
  * options: {lens, revealed, onReveal, tally}
- *   lens      the switch of the hole-card lens, for the awards; the ranking does not ask for it
+ *   lens      the switch of the hole-card lens, for the plans and the awards; the ranking does not
+ *             ask for it
  *   revealed  the ranking is on show; until then a gate stands in its place
  *   onReveal  called when the reader opens the gate; the page then mounts the page again
  *   tally     how the reader's guesses went, {hits, total} (lib/guess.js), written under the ranking
@@ -98,6 +101,7 @@ function mountNight(doc, parent, model, { revealed = false, onReveal = () => {},
 export function mountAwards(doc, parent, model, options = {}) {
   const data = awardsFor(model, { lens: options.lens === true });
   const night = mountNight(doc, parent, model, options);
+  const openings = options.lens === true && options.revealed === true ? mountOpenings(doc, parent, model) : null;
   const head = h(
     doc,
     'header',
@@ -128,6 +132,7 @@ export function mountAwards(doc, parent, model, options = {}) {
     root,
     destroy: () => {
       night?.remove();
+      openings?.remove();
       root.remove();
     },
   };

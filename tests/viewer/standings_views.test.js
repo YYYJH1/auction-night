@@ -408,7 +408,7 @@ test('until the night has been watched the awards page holds a gate in place of 
     assert.equal(onPage(page, '.ranking').length, 0);
     assert.ok(!page.text('page').includes('第 1 名'), 'nothing of the ranking is on the page');
     open(page);
-    assert.deepEqual(parts(page.el('page')), ['ranking', 'awards']);
+    assert.deepEqual(parts(page.el('page')), ['ranking', 'openings', 'awards']);
     assert.equal(onPage(page, '.gate').length, 0);
     assert.equal(ranks(page.el('page'))[0][0], '第 1 名');
     page.navigate(formatPageHash(NIGHT, 'highlights'));
@@ -440,7 +440,7 @@ test('a night watched to its last lot, or through the three minutes, shows the r
     page.run(1); // the clock finds the lot over
     assert.equal(all(page.el('lot-stage'), '.ranking').length, 1);
     page.navigate(formatPageHash(clocksNight, 'awards'));
-    assert.deepEqual(parts(page.el('page')), ['ranking', 'awards']);
+    assert.deepEqual(parts(page.el('page')), ['ranking', 'openings', 'awards']);
 
     await page.chooseFile(fileOf(loadFixture(SEALED)));
     page.navigate(formatPageHash(NIGHT, 'recap'));
@@ -448,7 +448,7 @@ test('a night watched to its last lot, or through the three minutes, shows the r
     for (let i = 0; i < 4000 && page.pendingFrames > 0; i += 1) page.frame(250);
     assert.equal(all(page.el('lot-stage'), '.ranking').length, 0, 'the three-minute version has none');
     page.navigate(awardsHash);
-    assert.deepEqual(parts(page.el('page')), ['ranking', 'awards']);
+    assert.deepEqual(parts(page.el('page')), ['ranking', 'openings', 'awards']);
   }));
 
 test('a replay from before the scores has the awards page as it was', () =>
@@ -501,8 +501,8 @@ test('the ranking comes when the last lot of the night has played to its end on 
 
 // ----------------------------------------------------------------------------- hostile files
 
-const SAFE_TAGS = new Set(['main', 'div', 'p', 'h2', 'h3', 'section', 'span', 'strong', 'small', 'ol', 'ul', 'li', 'dl', 'dt', 'dd', 'header', 'article', 'button', 'table', 'thead', 'tbody', 'tr', 'th', 'td']);
-const SAFE_ATTRIBUTES = new Set(['class', 'data-seat', 'data-award', 'role', 'aria-label', 'scope', 'type']);
+const SAFE_TAGS = new Set(['main', 'div', 'p', 'h2', 'h3', 'section', 'span', 'strong', 'small', 'ol', 'ul', 'li', 'dl', 'dt', 'dd', 'header', 'article', 'button', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'a']);
+const SAFE_ATTRIBUTES = new Set(['class', 'data-seat', 'data-award', 'role', 'aria-label', 'scope', 'type', 'href']);
 
 function assertInert(root, label) {
   for (const tag of tagNames(root)) assert.ok(SAFE_TAGS.has(tag), `${label}: <${tag}>`);
@@ -510,8 +510,13 @@ function assertInert(root, label) {
     assert.ok(SAFE_ATTRIBUTES.has(name), `${label}: ${name}`);
     assert.ok(!/[<>"]/.test(value) && !/javascript:/i.test(value), `${label}: ${name}=${value}`);
   }
+  // The one link is the one under the ranking, to the awards page of the night.
+  for (const a of root.querySelectorAll('a')) {
+    assert.equal(a.getAttribute('class'), 'openings-link', label);
+    assert.match(a.getAttribute('href'), /^#\/n\/[\w%.~-]+\/awards$/, label);
+  }
   const markup = serialize(root);
-  for (const needle of ['<img', '<script', '<svg', '<iframe', '<a ', '<b ', '<style']) assert.ok(!markup.includes(needle), `${label}: ${needle}`);
+  for (const needle of ['<img', '<script', '<svg', '<iframe', '<b ', '<style']) assert.ok(!markup.includes(needle), `${label}: ${needle}`);
 }
 
 test('hostile code names and hostile figures stay inert in the standings, the ranking and the gate', () => {
@@ -533,6 +538,7 @@ test('hostile code names and hostile figures stay inert in the standings, the ra
       const parent = doc.createElement('div');
       mountAwards(doc, parent, model, { lens: true, revealed });
       boxes.push(parent.children[0]);
+      if (revealed) boxes.push(one(parent, '.openings'));
     }
     boxes.forEach((box, i) => assertInert(box, `${name} ${i}`));
   }

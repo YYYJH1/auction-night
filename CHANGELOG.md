@@ -17,10 +17,12 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 ### Changed
 
-- With the hole-card lens on, what a player wrote to itself about a lot, and the prices of the seats in a Dutch auction, appear in the replay page once the hammer has fallen. The panel then shows the private thoughts one seat at a time, starting with the winner, or with the highest bidder that wrote any when the winner wrote none.
+- With the hole-card lens on, what a player wrote to itself about a lot, and the prices of the seats in a Dutch auction, appear in the replay page once the hammer has fallen. When the lots are played one by one, the panel then shows the private thoughts one seat at a time, beside what the seat had planned for the lot and what it bid, starting with the winner, or with the highest bidder that wrote any when the winner wrote none.
+- In an English auction the page says which seats stay out once the price starts to climb, and why when a seat gave no answer.
+- What each model wrote to itself before the first lot speaks of the whole night, and stands under the ranking on the awards page.
 - When an envelope opens on its own, the panel shows the bid next to what that seat had said, and marks a bid that breaks a pledge the seat made about that lot, then or in an earlier lot. With the lens on it also says when the bid was all the money the seat had left, and after the hammer what the lot was worth to the winner, what it paid and whether it gained or lost, and how the mission of a shill or a collector went when the lot settled it.
 - When the lots are played one by one and several seats bid 0, their envelopes open together, and the others still open one by one from the lowest bid to the highest. On a wide screen the envelopes of a lot stand in one row.
-- With the hole-card lens on, a seat card first says what the lot is worth to the seat and how much of its budget is left. A button unfolds the mission and the plan, and on the first lot the opening monologue too.
+- With the hole-card lens on, a seat card first says what the lot is worth to the seat and how much of its budget is left. A button unfolds the opening budget, the secret mission and the part the seat means to play.
 - With the stop at the hammer turned off, the replay goes on as soon as the result has been shown.
 - When the panel is not all on the screen, as on a phone, the page brings it into view when the talk begins and when it asks for a guess, as it does at the hammer. Once the viewer has scrolled up with the wheel, a finger or a key, it stays where it is until the next lot.
 - The top bar names a night of a season by the numbers of the season and of the night, and the demo night by its own name. Other nights keep their id. The id, the season, the deck and the rotation show when the pointer rests on the name.
