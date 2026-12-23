@@ -6,10 +6,9 @@
 // A closed envelope holds no bid text, and an opened one shows it.
 
 import { h, setAttr, setText, toggle } from '../lib/dom.js';
-import { MUTED_REASON } from '../lib/replay.js';
 import { STR } from '../lib/strings.js';
 import { renderVerdict } from '../ui/verdict.js';
-import { envelopeOrder } from './envelopes.js';
+import { bidNotes, envelopeOrder } from './envelopes.js';
 
 const STATE_CLASSES = ['is-sealed', 'is-opening', 'is-open'];
 
@@ -20,7 +19,7 @@ function ruleText(lot) {
   return STR.bids.rule.second;
 }
 
-function buildEnvelope(doc, seat, model, thought) {
+function buildEnvelope(doc, seat, model) {
   const bid = h(doc, 'span', { class: 'env-bid' });
   const slip = h(doc, 'div', { class: 'env-slip' }, bid);
   const body = h(
@@ -34,26 +33,20 @@ function buildEnvelope(doc, seat, model, thought) {
   const paper = h(doc, 'div', { class: 'env-paper' }, slip, body, flap);
   const note = h(doc, 'p', { class: 'env-note' });
   const pay = h(doc, 'p', { class: 'env-pay' });
-  const mono = thought === null ? null : h(doc, 'p', { class: 'thought mono is-pending' }, '\u{1F4AD} ', thought.text);
-  const el = h(doc, 'li', { class: `env is-sealed seat-c${seat}`, 'data-seat': seat }, paper, note, pay, mono);
-  return { el, bid, note, pay, mono };
+  const el = h(doc, 'li', { class: `env is-sealed seat-c${seat}`, 'data-seat': seat }, paper, note, pay);
+  return { el, bid, note, pay };
 }
 
 /**
  * Mount the envelopes of a lot under `parent`. update(frame) returns the sentence under them.
- * ctx: {model, reduceMotion, bidThoughts}  (bidThoughts is null when the lens is off)
+ * ctx: {model, lens, reduceMotion}
  */
 export function mountEnvelopes(doc, parent, lot, ctx) {
   const { model } = ctx;
   const seats = envelopeOrder(lot)
     .map((row) => row.seat)
     .sort((a, b) => a - b);
-  const items = new Map(
-    seats.map((seat) => {
-      const thought = ctx.bidThoughts?.find((t) => t.seat === seat) ?? null;
-      return [seat, buildEnvelope(doc, seat, model, thought)];
-    }),
-  );
+  const items = new Map(seats.map((seat) => [seat, buildEnvelope(doc, seat, model)]));
   const rule = h(doc, 'p', { class: 'env-rule' }, ruleText(lot));
   const row = h(doc, 'ul', { class: 'env-row' }, [...items.values()].map((item) => item.el));
   const caption = h(doc, 'p', { class: 'env-caption', 'aria-live': 'polite' });
@@ -73,21 +66,17 @@ export function mountEnvelopes(doc, parent, lot, ctx) {
       toggle(item.el, 'is-leader', frame.verdict === null && frame.leader === e.seat);
       // Why a bid was zero or smaller than wanted is known to the seat and the engine, not to the
       // table. The notes belong to the hole-card lens; without it a bid is just a number.
-      const notes = ctx.lens === true;
-      const abstained = notes && e.status === 'abstain';
-      const clamped = notes && e.status === 'clamped' && e.raw_value !== null;
+      const { abstained, muted, clamped } = bidNotes(e, ctx.lens);
       toggle(item.el, 'is-abstain', abstained);
       toggle(item.el, 'is-clamped', clamped);
       const open = ctx.reduceMotion ? (e.progress >= 1 ? 1 : 0) : Math.round(e.progress * 1000) / 1000;
       item.el.style.setProperty('--open', String(open));
-      const muted = abstained && e.reason === MUTED_REASON;
       setText(item.bid, e.bid === null ? '' : muted ? STR.bids.muted : abstained ? STR.bids.abstain : String(e.bid));
       let note = '';
       if (abstained) note = e.reason ? (STR.bids.reasons[e.reason] ?? '') : '';
       else if (clamped) note = STR.bids.clamped(e.raw_value, e.bid);
       setText(item.note, note);
       setText(item.pay, e.pays !== null && e.pays > 0 ? STR.bids.pays(e.pays) : '');
-      if (item.mono !== null) toggle(item.mono, 'is-pending', e.state === 'sealed');
     }
     // Nothing is opening in the short pause after an envelope. The sentence of the last one stays
     // until the hammer falls, so that the line under the envelopes does not go empty.

@@ -21,7 +21,7 @@ export function hammerAt() {
   return TIMING.intro;
 }
 
-/** {t, duration, phase, kind, verdict}. The phase is 'intro', 'verdict' or 'done'. */
+/** {t, duration, phase, kind, turn, verdict}. The phase is 'intro', 'verdict' or 'done'. */
 export function frameAt(lot, t) {
   const total = duration();
   const at = clamp(Number.isFinite(t) ? t : 0, 0, total);
@@ -33,6 +33,7 @@ export function frameAt(lot, t) {
     duration: total,
     phase,
     kind: lot.format,
+    turn: null,
     verdict: at >= TIMING.intro ? verdictOf(lot) : null,
   };
 }

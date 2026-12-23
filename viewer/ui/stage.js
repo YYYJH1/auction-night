@@ -1,11 +1,14 @@
 // The stage: the lot that is playing, assembled from the pieces and kept up to date.
 //
-// render(lot, lens, {opening, recap, veiled}) builds the DOM of one lot. update(t, {hold, guess})
-// puts it into the state of time t: it shows the chat lines the script has reached, advances the
-// bid animation, marks the speaker, shows the overlay once the hammer has fallen, and keeps the
-// panel of what is going on under the lot card. Both are cheap enough to run on every frame. On
+// render(lot, lens, {opening, recap, veiled}) builds the DOM of one lot. update(t, {hold, guess,
+// bets, shown, mind}) puts it into the state of time t: it shows the chat lines the script has
+// reached, advances the bid animation, marks the speaker, shows the overlay once the hammer has
+// fallen, and keeps the panel of what is going on under the lot card. Both are cheap enough to run
+// on every frame. On
 // the lot of the question (lib/guess.js) the overlay is filled in only when the hammer falls:
 // until then the DOM of that lot holds no number that says how it ends.
+// Beside the lot card stand the running earnings (with the lens on), and under it, once the last
+// lot has played out, the ranking of the night.
 // The stage owns the scripts of each lot, so the page asks it how long a lot lasts (and, for the
 // highlights and the three-minute version, where in the lot a moment is), and the small state
 // that outlives a lot (whether the glossary is open, which lot explained the stop).
@@ -16,17 +19,19 @@
 import { animationFor } from '../anim/index.js';
 import { clear, h, toggle } from '../lib/dom.js';
 import { formatClass, formatTitle } from '../lib/format.js';
-import { guessLotOf } from '../lib/guess.js';
-import { readingOf } from '../lib/lines.js';
+import { guessLotOf, tallyOf } from '../lib/guess.js';
+import { glancesOf, termsIn } from '../lib/lines.js';
+import { readingScriptOf } from '../lib/pace.js';
 import { buildScript, stateAt } from '../lib/script.js';
+import { rankingOf } from '../lib/standings.js';
 import { STR } from '../lib/strings.js';
 import { mountChat } from './chat.js';
 import { mountNow } from './now.js';
 import { mountOverlay } from './overlay.js';
+import { mountRanking } from './ranking.js';
 import { mountOpeningCard } from './review.js';
 import { mountSeats } from './seats.js';
-
-const BID_PHASES = new Set(['english_init', 'english_revise', 'dutch', 'sealed']);
+import { mountStandings } from './standings.js';
 
 function chip(doc, text, className = 'chip') {
   return h(doc, 'span', { class: className }, text);
@@ -75,22 +80,18 @@ export function createStage(doc, root, model, options = {}) {
   const guessLot = guessLotOf(model);
   let current = null;
 
-  /** The script of a lot, built once; null for a lot that was not played. */
-  function scriptIn(cache, lotNo, pace) {
+  /** The script of a lot, built once by `build`; null for a lot that was not played. */
+  function scriptIn(cache, lotNo, build) {
     if (!cache.has(lotNo)) {
       const lot = model.lot(lotNo);
-      const anim = lot === null ? null : animationFor(lot.format);
-      cache.set(lotNo, lot === null ? null : buildScript(lot, anim.duration(lot), anim.hammerAt(lot), pace(lot, anim)));
+      cache.set(lotNo, lot === null ? null : build(lot, animationFor(lot.format)));
     }
     return cache.get(lotNo);
   }
 
-  const recapScriptFor = (lotNo) => scriptIn(recapScripts, lotNo, () => ({}));
+  const recapScriptFor = (lotNo) => scriptIn(recapScripts, lotNo, (lot, anim) => buildScript(lot, anim.duration(lot), anim.hammerAt(lot)));
   const scriptFor = (lotNo, lens) =>
-    scriptIn(lens ? readingScripts.on : readingScripts.off, lotNo, (lot, anim) => ({
-      reading: readingOf(model, lot, Boolean(lens)),
-      afterHammer: anim.afterHammer(lot),
-    }));
+    scriptIn(lens ? readingScripts.on : readingScripts.off, lotNo, (lot, anim) => readingScriptOf(model, lot, anim, { lens, guessLot }));
 
   /**
    * Build the DOM of a lot. `opening` says that this is the lots in their order (and not a
@@ -107,12 +108,16 @@ export function createStage(doc, root, model, options = {}) {
       return;
     }
     const anim = animationFor(lot.format);
-    const bidThoughts = lens
-      ? model.reveal.thoughts.filter((t) => t.lot === lotNo && BID_PHASES.has(t.phase))
-      : null;
-    const ctx = { model, lens, reduceMotion, bidThoughts, ui };
+    const ctx = { model, lens, reduceMotion, ui };
 
-    root.appendChild(lotCard(doc, lot, model));
+    // The running earnings give away what a thing is worth to its winner: only with the lens.
+    const top = h(doc, 'div', { class: lens ? 'lot-top has-standings' : 'lot-top' }, lotCard(doc, lot, model));
+    root.appendChild(top);
+    const standings = lens ? mountStandings(doc, top, lot, { model }) : null;
+    // The ranking goes here when the last lot has played out. The place is empty until then.
+    const closes = !recap && lotNo === model.lotNos.at(-1) && rankingOf(model) !== null;
+    const finale = closes ? h(doc, 'div', { class: 'finale is-pending' }) : null;
+    if (finale !== null) root.appendChild(finale);
     const asks = !recap && lot.lot === guessLot;
     const now = mountNow(doc, root, lot, { model, lens, recap, asks, act: options.act, ui });
     // The cap of the night is no secret of any seat, so this line is shown with the lens off too.
@@ -147,31 +152,58 @@ export function createStage(doc, root, model, options = {}) {
             { class: 'host is-pending', 'aria-label': STR.stage.host },
             h(doc, 'h3', { class: 'section-title' }, STR.stage.host),
             h(doc, 'p', { class: 'host-line' }, lot.host),
-            h(doc, 'p', { class: 'host-note' }, STR.lens.hostNote),
+            [...termsIn(lot.host), STR.lens.hostNote].map((line) => h(doc, 'p', { class: 'host-note' }, line)),
           )
         : null;
     if (hostEl !== null) root.appendChild(hostEl);
     const script = recap ? recapScriptFor(lotNo) : scriptFor(lotNo, lens);
-    current = { lotNo, lens, lot, script, anim, view, overlay, seats, chat, hostEl, now, bids };
+    // At the reading pace the picture of the bids rests on the seats as the script says it does.
+    const rest = recap ? null : glancesOf(model, lot);
+    current = { lotNo, lens, lot, script, rest, anim, view, overlay, seats, chat, hostEl, now, bids, standings, finale, ended: null };
+  }
+
+  /**
+   * Write the ranking of the night when the last lot has played out, and take it away on the way
+   * back. It comes into view when the lot ends before the eyes of the reader, not when a lot is
+   * drawn already over; a reader whose window is already below the bids is reading on.
+   */
+  function showFinale(done, tally) {
+    const { finale, bids, ended } = current;
+    current.ended = done;
+    if (done === (ended === true)) return;
+    toggle(finale, 'is-pending', !done);
+    if (!done) {
+      clear(finale);
+      return;
+    }
+    const { root: ranking } = mountRanking(doc, finale, model, { tally });
+    if (ended === null || typeof ranking.scrollIntoView !== 'function' || bids.getBoundingClientRect?.().bottom <= 0) return;
+    ranking.scrollIntoView({ block: 'nearest', behavior: reduceMotion ? 'auto' : 'smooth' });
   }
 
   /**
    * Put the stage into the state of time t (seconds into the lot). `hold` says why playback
-   * stands still and `guess` what the audience picked (lib/state.js). Returns the script state.
+   * stands still; `guess`, `bets`, `shown` and `mind` are those of lib/state.js. Returns the
+   * script state.
    */
-  function update(t, { hold = null, guess = null } = {}) {
+  function update(t, { hold = null, guess = null, bets = {}, shown = {}, mind = null } = {}) {
     if (current === null) return null;
     const state = stateAt(current.script, t);
     const frame = current.anim.frameAt(current.lot, state.bidT ?? 0, {
       trueValue: model.reveal.true_values[current.lotNo] ?? null,
       lens: current.lens,
+      rest: current.rest,
     });
-    current.chat.update(state);
+    current.chat.update(state, frame);
     current.seats.update(state, frame);
     const caption = current.view.update(frame);
     current.overlay?.update(frame);
     if (current.hostEl !== null) toggle(current.hostEl, 'is-pending', !state.hostShown);
-    current.now.update(state, { frame, caption, hold, guess });
+    current.now.update(state, { frame, caption, hold, guess, bets, shown, mind, askAt: current.script.askAt });
+    // A box that was sold keeps what it is worth to itself until it is opened.
+    const box = current.lot.format === 'blind_box' && !current.lot.hammer.unsold;
+    current.standings?.update((box ? frame.reveal : frame.verdict) !== null);
+    if (current.finale !== null) showFinale(state.done, tallyOf(model, { bets, shown, guess }));
     return state;
   }
 

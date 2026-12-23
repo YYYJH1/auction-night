@@ -18,6 +18,17 @@ export const CLOCKS = 'english_dutch.json';
 // Real output of the exporter: the mock night of twelve lots (see real_night.test.js).
 export const MOCK = 'mock_night.json';
 
+/** The seven nights published in the repository, as paths from its root. */
+export const NIGHTS = Object.freeze([
+  'docs/demo/trial-d01-r1.json',
+  ...[0, 1, 2, 3, 4, 5].map((round) => `seasons/s1/s1-d01-r${round}/replay.json`),
+]);
+
+/** A night of the repository as parsed JSON. */
+export function loadNight(path) {
+  return JSON.parse(readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8'));
+}
+
 /** A fresh deep copy of a fixture, free to be changed by the test. */
 export function fixture(name) {
   return structuredClone(loadFixture(name));

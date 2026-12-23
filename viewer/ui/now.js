@@ -1,197 +1,294 @@
 // The panel under the lot card that says what is going on now: who is speaking and what they
-// say (with what was thought, when the hole-card lens is on), then how the bidding goes, then
-// the verdict. When the page stops at the hammer, the button to go on is here. On the lot of the
-// question (lib/guess.js) the panel also asks it, when the page stops before the bids, and says
-// after the hammer whether the guess was right.
+// say, then who might take the lot (ui/bet.js, or the card of the question, ui/guess.js), then
+// the bids as they are shown, each next to what that seat had said, and after the hammer the
+// result and what one seat wrote in private for the lot (ui/mind.js). The button that takes the
+// page on stays in the same place at the top right, so a viewer can click through without moving.
 //
 // The DOM is built once per lot. update() runs every frame and only changes classes, attributes
 // and text. All the lines are there from the start, stacked on one another, so that the longest
 // one sets the height and the page does not jump from line to line. Until the hammer has fallen
-// the panel holds no text that says how the lot ends.
+// the panel holds no text that says how the lot ends, and none that was written in private.
 
+import { bidNotes } from '../anim/envelopes.js';
 import { clear, h, setAttr, setText, toggle } from '../lib/dom.js';
-import { bandsOf, judgeGuess } from '../lib/guess.js';
-import { linesOf } from '../lib/lines.js';
+import { bandsOf, judgeGuess, tallyOf } from '../lib/guess.js';
+import { cardsLine, lensFor } from '../lib/lens.js';
+import { brokenPledge, linesOf, termsIn } from '../lib/lines.js';
+import { missionNews } from '../lib/missions.js';
+import { winnerGain } from '../lib/standings.js';
 import { STR } from '../lib/strings.js';
+import { mountBet } from './bet.js';
 import { bandLabel, mountGuess } from './guess.js';
+import { mountMind } from './mind.js';
+import { pledgeLine } from './pledge.js';
 import { renderVerdict } from './verdict.js';
 
 /**
  * Mount the panel of a lot under `parent`.
  * ctx: {model, lens, recap, asks, act, ui}. `recap` is the three-minute version: it has no
- * buttons, no host and no monologue, as it never stops and keeps to what was said. `asks` says
- * that this is the lot of the question. `act(action)` sends an action of lib/state.js to the
- * page and may be missing. `ui` outlives the lot and remembers the lot whose stop was explained.
+ * buttons, no host and nothing written in private, as it never stops and keeps to what was said.
+ * `asks` says that this is the lot of the question. `act(action)` sends an action of
+ * lib/state.js to the page and may be missing. `ui` outlives the lot and remembers the lot whose
+ * stop was explained.
  * Returns {root, update, destroy}.
  */
 export function mountNow(doc, parent, lot, ctx) {
   const { model, lens, recap = false, asks = false, act, ui = {} } = ctx;
-  const lines = linesOf(model, lot, { lens: lens && !recap });
+  const lines = linesOf(model, lot);
   const quoted = (seat) => `「${model.codename(seat)}」`;
+  const button = (className, action, label) => {
+    const el = h(doc, 'button', { type: 'button', class: className }, label);
+    el.addEventListener('click', () => act?.(action));
+    return el;
+  };
 
-  // ----- the talk
+  // ----- the head: what is going on, and the buttons that take the page on
+  const lead = h(doc, 'p', { class: 'now-lead' });
   const no = h(doc, 'span', { class: 'seat-no' });
   const name = h(doc, 'strong', { class: 'now-name' });
   const who = h(doc, 'span', { class: 'now-who' }, no, name);
+  const num = h(doc, 'strong', { class: 'now-num' });
+  const all = h(doc, 'span', { class: 'now-all' });
+  const cards = h(doc, 'span', { class: 'now-cards' });
   const count = h(doc, 'span', { class: 'now-count' });
-  const next = recap ? null : h(doc, 'button', { type: 'button', class: 'btn now-next' });
-  next?.addEventListener('click', () => act?.({ type: 'line' }));
+  const next = recap ? null : button('btn now-next', { type: 'line' }, '');
+  const go = recap ? null : button('btn btn-primary now-go', { type: 'play' }, `${lot.format === 'blind_box' ? STR.now.goBox : STR.now.go} ›`);
+  const side = h(doc, 'span', { class: 'now-side' }, count, next, go);
+  const head = h(doc, 'div', { class: 'now-head' }, lead, who, num, all, cards, side);
+
+  // ----- what was said: in the talk, and again beside the bid of the seat
   const items = lines.map((line) => {
-    const mono = line.thought === null ? null : h(doc, 'p', { class: 'thought mono now-mono is-held' }, '\u{1F4AD} ', line.thought);
-    const read = line.guess === null ? null : h(doc, 'p', { class: 'thought guess now-mono is-held' }, '\u{1F52E} ', line.guess);
+    const pledge = line.pledge === null ? null : pledgeLine(doc, line.pledge);
     const el = h(
       doc,
       'li',
       { class: 'now-item' },
+      h(doc, 'span', { class: 'now-was' }, STR.now.was),
       h(doc, 'p', { class: line.silent ? 'now-line is-silent' : 'now-line' }, line.text),
-      line.pledge === null ? null : h(doc, 'p', { class: 'pledge' }, line.pledge),
-      mono,
-      read,
+      pledge?.el,
     );
-    return { el, mono, read };
+    return { el, seat: line.seat, pledge, broken: brokenPledge(model, lot, line.seat) };
   });
-  // On the lot card the speaker, the button and the line keep their places unseen, so that
-  // nothing moves when the first line comes, and this sentence stands where the speaker will be.
-  const soon = lines.length > 0 ? h(doc, 'p', { class: 'now-soon is-pending' }, STR.now.soon) : null;
-  const talk = h(
-    doc,
-    'div',
-    { class: 'now-part now-talk' },
-    h(doc, 'div', { class: 'now-head' }, who, count, next, soon),
-    h(doc, 'ol', { class: 'now-lines' }, items.map((item) => item.el)),
-  );
+  const list = h(doc, 'ol', { class: 'now-lines' }, items.map((item) => item.el));
+  const mine = h(doc, 'p', { class: 'now-mine is-pending' });
 
-  // ----- the bidding
-  const doing = h(doc, 'p', { class: 'now-doing' });
-  const mine = asks ? h(doc, 'p', { class: 'now-mine is-pending' }) : null;
-  const bid = h(doc, 'div', { class: 'now-part now-bid' }, doing, mine);
+  const root = h(doc, 'section', { class: recap ? 'now' : 'now has-bet', 'aria-label': STR.now.label, 'data-phase': 'card' }, head, list, mine);
+  // The three-minute version asks nothing.
+  const bet = recap ? null : mountBet(doc, root, lot, { model, lens, act });
+  const ask = asks ? mountGuess(doc, root, lot, { model, act }) : null;
 
   // ----- the hammer
   const verdictBox = h(doc, 'div', { class: 'now-verdict' });
+  // What the lens adds to the verdict: what the lot did to its winner, and the missions it settled.
+  const facts = h(doc, 'div', { class: 'now-facts is-pending' });
   // Filled when the hammer has fallen: before, not even the classes of its lines may show.
-  const result = asks ? h(doc, 'ul', { class: 'now-result is-pending' }) : null;
-  let actions = null;
-  let note = null;
-  if (!recap) {
-    const go = h(doc, 'button', { type: 'button', class: 'btn btn-primary now-go' }, lot.format === 'blind_box' ? STR.now.goBox : STR.now.go);
-    go.addEventListener('click', () => act?.({ type: 'play' }));
-    note = h(doc, 'p', { class: 'now-note is-pending' }, STR.now.note);
-    actions = h(doc, 'div', { class: 'now-actions is-pending' }, go, note);
-  }
+  const result = h(doc, 'ul', { class: 'now-result is-pending' });
+  const note = recap ? null : h(doc, 'p', { class: 'now-note is-pending' }, STR.now.note);
+  const hammer = h(doc, 'div', { class: 'now-hammer is-pending' }, h(doc, 'div', { class: 'now-outcome' }, verdictBox, facts, result, note));
+  const mind = recap || !lens ? null : mountMind(doc, hammer, lot, { model, act });
+  if (mind !== null) toggle(hammer, 'is-split', true);
   // The line of the host is filled in when its time comes: it was written after the night and
   // says how things went.
   const hostLine = !recap && lens && lot.host ? h(doc, 'p', { class: 'host-line' }) : null;
+  const terms = hostLine === null ? [] : termsIn(lot.host);
+  const hostNote = terms.length === 0 ? null : h(doc, 'p', { class: 'host-note' });
   const host =
     hostLine === null
       ? null
-      : h(doc, 'div', { class: 'now-host is-pending' }, h(doc, 'h3', { class: 'section-title' }, STR.stage.host), hostLine);
-  const hammer = h(doc, 'div', { class: 'now-part now-hammer' }, verdictBox, result, actions, host);
-
-  // An all-pay verdict lists what everyone pays and is two lines taller, so its panel asks for
-  // more room from the start of the bidding.
-  const kind = lot.format === 'all_pay' ? 'now is-long' : 'now';
-  const root = h(doc, 'section', { class: kind, 'aria-label': STR.now.label, 'data-phase': 'card' }, talk, bid, hammer);
-  const ask = asks ? mountGuess(doc, root, lot, { model, act }) : null;
+      : h(doc, 'div', { class: 'now-host is-pending' }, h(doc, 'h3', { class: 'section-title' }, STR.stage.host), hostLine, hostNote);
+  if (host !== null) hammer.appendChild(host);
+  root.appendChild(hammer);
   parent.appendChild(root);
+
   let verdictKey = 0;
   let resultKey = '';
+  const cardsOf = new Map(); // by seat, built when a seat is first shown
 
-  /** Name the speaker of line `index` in the head of the talk. */
-  function head(index, open) {
-    const line = lines[index];
-    setAttr(who, 'class', `now-who seat-c${line.seat}`);
-    setText(no, line.seat);
-    setText(name, line.name);
-    setText(count, STR.now.count(index + 1, lines.length));
-    // What the button of the last line leads to: the question while it is open, else the bids.
-    const last = open ? STR.guess.toGuess : STR.now.toBids;
-    if (next !== null) setText(next, `${index + 1 < lines.length ? STR.now.next : last} ›`);
+  /** What the lens says about a seat for this lot, in the head; '' with the lens off. */
+  function cardText(seat) {
+    if (!lens) return '';
+    if (!cardsOf.has(seat)) cardsOf.set(seat, cardsLine(lensFor(model, seat, lot.lot)));
+    return cardsOf.get(seat);
+  }
+
+  /** The bid of a turn in words, and whether the words are a note rather than a number. */
+  function amountOf(turn) {
+    if (turn.kind === 'exit') return { text: STR.now.exit(turn.amount), isNote: false };
+    const { abstained, muted, clamped } = bidNotes(turn, lens);
+    if (abstained) return { text: STR.now.why(muted ? STR.bids.muted : STR.bids.abstain, STR.bids.reasons[turn.reason] ?? ''), isNote: true };
+    if (clamped) return { text: STR.bids.clamped(turn.raw_value, turn.amount), isNote: true };
+    return { text: STR.now.bid(turn.amount), isNote: false };
   }
 
   const priceOf = (band) => bandLabel(bandsOf(lot.item.tier)[band]);
 
-  /** The guess in the two places where it shows: with the bidding and under the verdict. */
-  function showGuess(guess, frame) {
+  /** What the viewer picked for this lot: {seat, band}, each null when it was not picked. */
+  function pickOf(guess, bets) {
+    if (!asks) return { seat: bets[lot.lot] ?? null, band: null };
     const given = guess?.status === 'answered' && guess.lot === lot.lot ? guess : null;
-    const parts = [];
-    if (given !== null && given.seat !== null) parts.push(STR.guess.mineSeat(given.seat, quoted(given.seat)));
-    if (given !== null && given.band !== null) parts.push(STR.guess.minePrice(priceOf(given.band)));
-    // The style sheet keeps room for the lines of the result, so that the hammer moves nothing.
-    setAttr(root, 'data-guessed', parts.length || null);
-    toggle(mine, 'is-pending', parts.length === 0);
-    setText(mine, parts.length === 0 ? '' : STR.guess.mine(parts));
+    return { seat: given?.seat ?? null, band: given?.band ?? null };
+  }
 
-    const shown = parts.length > 0 && frame.verdict !== null;
-    const key = shown ? `${given.seat}/${given.band}` : '';
-    toggle(result, 'is-pending', !shown);
+  /** What was picked, in words, or ''. */
+  function mineText({ seat, band }) {
+    const parts = [];
+    if (seat !== null) parts.push(STR.guess.mineSeat(seat, quoted(seat)));
+    if (band !== null) parts.push(STR.guess.minePrice(priceOf(band)));
+    return parts.length === 0 ? '' : STR.guess.mine(parts);
+  }
+
+  /** How the pick fared, under the verdict, and how the night has gone. */
+  function showResult(verdict, pick, record) {
+    const has = verdict !== null && (pick.seat !== null || pick.band !== null);
+    const tally = has ? tallyOf(model, record) : null;
+    const key = has ? `${pick.seat}/${pick.band}/${tally.hits}/${tally.total}` : '';
+    toggle(result, 'is-pending', !has);
     if (key === resultKey) return;
     resultKey = key;
     clear(result);
-    if (!shown) return;
-    const judged = judgeGuess(lot, given);
-    const rows = [
-      judged.seat === null ? null : [judged.seat.hit, STR.guess.seatResult(given.seat, quoted(given.seat))],
-      judged.band === null ? null : [judged.band.hit, STR.guess.priceResult(priceOf(given.band))],
-    ];
-    for (const [hit, words] of rows.filter(Boolean)) {
-      const mark = h(doc, 'strong', {}, hit ? STR.guess.hit : STR.guess.miss);
-      result.appendChild(h(doc, 'li', { class: hit ? 'is-hit' : 'is-miss' }, mark, ' ', h(doc, 'span', {}, words)));
+    if (!has) return;
+    const add = (className, ...children) => result.appendChild(h(doc, 'li', { class: className }, ...children));
+    if (verdict.unsold) add('is-void', STR.bet.void);
+    else {
+      const judged = judgeGuess(lot, pick);
+      const rows = [
+        judged.seat === null ? null : [judged.seat.hit, STR.guess.seatResult(pick.seat, quoted(pick.seat))],
+        judged.band === null ? null : [judged.band.hit, STR.guess.priceResult(priceOf(pick.band))],
+      ];
+      for (const [hit, words] of rows.filter(Boolean)) {
+        add(hit ? 'is-hit' : 'is-miss', h(doc, 'strong', {}, hit ? STR.guess.hit : STR.guess.miss), ' ', h(doc, 'span', {}, words));
+      }
     }
+    if (tally.total > 0) add('now-tally', STR.bet.tally(tally.hits, tally.total));
+  }
+
+  /** The lines that the lens adds to the verdict, or none of them for false. */
+  function showFacts(over) {
+    clear(facts);
+    const gain = over && lens ? winnerGain(model, lot) : null;
+    if (gain !== null) {
+      const kind = gain.gain > 0 ? 'now-gain is-plus' : gain.gain < 0 ? 'now-gain is-minus' : 'now-gain';
+      facts.appendChild(h(doc, 'p', { class: kind }, STR.standings.gain(gain.value, gain.paid, gain.gain)));
+    }
+    for (const item of over && lens ? missionNews(model, lot) : []) {
+      facts.appendChild(h(doc, 'p', { class: 'now-mission' }, STR.missions.news(item, quoted(item.seat))));
+    }
+    toggle(facts, 'is-pending', facts.children.length === 0);
+  }
+
+  /** Put `text` into a part that is out of the page while it has none. */
+  function fill(el, text) {
+    setText(el, text);
+    toggle(el, 'is-pending', text === '');
   }
 
   /**
    * Put the panel into the state of the script (stateAt). `frame` is the picture of the bid
-   * animation, `caption` the sentence its view wrote, `hold` why playback stands still, `guess`
-   * the guess of lib/state.js.
+   * animation, `caption` the sentence its view wrote, `hold` why playback stands still. `guess`,
+   * `bets`, `shown` and `mind` are those of lib/state.js, and `askAt` that of the script.
    */
-  function update(state, { frame, caption = '', hold = null, guess = null }) {
+  function update(state, { frame, caption = '', hold = null, guess = null, bets = {}, shown = {}, mind: mindSeat = null, askAt = null }) {
     const speaking = state.talks.findIndex((x) => x.speaking);
     let phase = 'card';
     if (hold === 'guess' && ask !== null) phase = 'ask';
     else if (frame.verdict !== null) phase = 'hammer';
     else if (state.bidT !== null) phase = 'bid';
+    else if (state.ask !== null && bet !== null) phase = 'bet';
     else if (speaking >= 0) phase = 'talk';
     setAttr(root, 'data-phase', phase);
     setAttr(root, 'data-hold', hold);
 
-    // On the lot card the first line is already there, unseen. A lot with no talk shows the
-    // bidding from the start.
-    const talking = lines.length > 0 && (phase === 'card' || phase === 'talk');
-    toggle(talk, 'is-pending', !talking);
-    toggle(bid, 'is-pending', !(phase === 'bid' || (phase === 'card' && lines.length === 0)));
-    toggle(hammer, 'is-pending', phase !== 'hammer');
-    if (ask !== null) {
-      toggle(ask.root, 'is-pending', phase !== 'ask');
-      ask.update(guess);
-      showGuess(guess, frame);
+    // The seat on show: the speaker, or the one whose bid was shown last. On the lot card the
+    // first line is already there, unseen, so that nothing moves when it comes.
+    const turn = phase === 'bid' ? (frame.turn ?? null) : null;
+    const said = phase === 'talk' || phase === 'card' ? (items[Math.max(0, speaking)] ?? null) : null;
+    const on = turn === null ? said : (items.find((item) => item.seat === turn.seat) ?? null);
+    for (const item of items) {
+      toggle(item.el, 'is-current', phase !== 'card' && item === on);
+      item.pledge?.broken(phase === 'bid' && item === on && item.broken);
     }
-    if (talking) head(Math.max(0, speaking), ask !== null && guess?.status === 'open');
-    if (soon !== null) toggle(soon, 'is-pending', phase !== 'card');
-    items.forEach((item, i) => {
-      toggle(item.el, 'is-current', i === speaking);
-      if (item.mono !== null) toggle(item.mono, 'is-held', !state.talks[i].thought);
-      if (item.read !== null) toggle(item.read, 'is-held', !state.talks[i].thought);
-    });
+    // While a price falls nobody is named, so the seats stay on show instead of a line.
+    const falling = phase === 'bid' && bet !== null && lot.format === 'dutch';
+    toggle(list, 'is-pending', lines.length === 0 || falling || phase === 'bet' || phase === 'ask' || phase === 'hammer');
 
     // The Dutch clock names the buyer, or that there is none, a moment before the hammer falls.
     // The panel keeps the sentence of the falling price until then.
     const early = frame.verdict === null && frame.rested === true;
-    setText(doing, (early ? STR.dutch.fall(frame.lit, frame.price) : caption) || STR.now.bidding);
+    const picture = (early ? STR.dutch.fall(frame.lit, frame.price) : caption) || STR.now.bidding;
+    let words = '';
+    if (phase === 'card') words = lines.length > 0 ? STR.now.soon : picture;
+    else if (phase === 'bet') words = STR.bet.title;
+    else if (phase === 'hammer') words = STR.now.hammer;
+    else if (phase === 'bid' && turn === null) words = picture;
+    fill(lead, words);
 
+    const seat = turn !== null ? turn.seat : phase === 'talk' ? said.seat : null;
+    if (seat !== null) {
+      setAttr(who, 'class', `now-who seat-c${seat}`);
+      setText(no, seat);
+      setText(name, model.codename(seat));
+    }
+    toggle(who, 'is-pending', seat === null);
+    const amount = turn === null ? { text: '', isNote: false } : amountOf(turn);
+    fill(num, amount.text);
+    toggle(num, 'is-note', amount.isNote);
+    const whole = turn !== null && lens && turn.amount > 0 && turn.amount === model.remainingBefore(turn.seat, lot.lot);
+    fill(all, whole ? STR.now.all : '');
+    fill(cards, seat === null ? '' : cardText(seat));
+
+    let tally = '';
+    if (phase === 'talk') tally = STR.now.count(speaking + 1, lines.length);
+    else if (turn?.kind === 'bid') tally = STR.now.sealed(turn.left);
+    else if (turn !== null && turn.left !== null) tally = STR.now.standing(turn.left);
+    else if (phase === 'bet') {
+      const { hits, total } = tallyOf(model, { bets, shown, guess });
+      tally = total > 0 ? STR.bet.tally(hits, total) : '';
+    }
+    fill(count, tally);
+    if (next !== null) {
+      let label = '';
+      if (phase === 'talk') {
+        // What the button of the last line leads to: a question while one is open, else the bids.
+        const asking = (ask !== null && guess?.status === 'open') || (askAt !== null && shown[lot.lot] === undefined);
+        const last = asking ? STR.guess.toGuess : STR.now.toBids;
+        label = `${speaking + 1 < lines.length ? STR.now.next : last} ›`;
+      } else if (phase === 'bet') label = `${STR.bet.skip} ›`;
+      setText(next, label);
+      toggle(next, 'is-pending', label === '');
+    }
+    if (go !== null) toggle(go, 'is-pending', hold !== 'hammer');
+    toggle(head, 'is-pending', phase === 'ask');
+
+    const pick = pickOf(guess, bets);
+    fill(mine, phase === 'bid' && !falling ? mineText(pick) : '');
+    if (bet !== null) {
+      toggle(bet.root, 'is-pending', phase !== 'bet' && !falling);
+      bet.update({ picked: pick.seat, left: state.ask?.left ?? 0, open: phase === 'bet' });
+    }
+    if (ask !== null) {
+      toggle(ask.root, 'is-pending', phase !== 'ask');
+      ask.update(guess);
+    }
+
+    toggle(hammer, 'is-pending', phase !== 'hammer');
     const key = (frame.verdict === null ? 0 : 1) + (frame.reveal ? 2 : 0);
     if (key !== verdictKey) {
       verdictKey = key;
       renderVerdict(doc, verdictBox, frame.verdict, frame.reveal ?? null, model);
+      showFacts(frame.verdict !== null);
     }
-    if (actions !== null) {
-      toggle(actions, 'is-pending', hold !== 'hammer');
+    // The lot on show has had its hammer, whether or not the state has noted it yet.
+    showResult(frame.verdict, pick, { bets, shown: { ...shown, [lot.lot]: 'hammer' }, guess });
+    if (note !== null) {
       // The first lot that stops in this replay explains the stop.
       if (hold === 'hammer') ui.noteLot ??= lot.lot;
-      toggle(note, 'is-pending', ui.noteLot !== lot.lot);
+      toggle(note, 'is-pending', hold !== 'hammer' || ui.noteLot !== lot.lot);
     }
+    mind?.update({ verdict: frame.verdict, picked: mindSeat });
     if (host !== null) {
       toggle(host, 'is-pending', !state.hostShown);
       setText(hostLine, state.hostShown ? lot.host : '');
+      if (hostNote !== null) setText(hostNote, state.hostShown ? terms.join('') : '');
     }
   }
 

@@ -258,7 +258,9 @@ test('spoil closes the question: held on the card the clock keeps its place and 
   const spoiled = on({ ...away, t: 2 }, { type: 'spoil' });
   assert.deepEqual([spoiled.guess.status, spoiled.lot, spoiled.t, spoiled.hold], ['skipped', 1, 2, null], 'seen from another lot');
   const answered = on(on(asked(), { type: 'pick', what: 'seat', value: 2 }), { type: 'answer', skip: false });
-  assert.equal(on(answered, { type: 'spoil' }), answered, 'an answer stays');
+  const after = on(answered, { type: 'spoil' });
+  assert.deepEqual(after.guess, answered.guess, 'an answer stays');
+  assert.deepEqual(Object.keys(after.shown), ['1', '2', '3', '4'], 'and every lot counts as shown');
 });
 
 test('a link of a moment on the lot closes the question first; the page opened by one asks nothing', () => {

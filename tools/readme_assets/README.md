@@ -22,7 +22,7 @@ writes `docs/assets/<figure>-<en|zh>-<light|dark>.png` at twice the pixel ratio.
 
 ## Pictures of the replay page
 
-`capture_replay.mjs` starts a file server on 127.0.0.1 (a port the system picks) that serves `viewer/` and the replay file, drives the replay page in the browser through the Chrome DevTools Protocol, and takes screenshots. For a GIF it follows a storyboard (a few lines of the talk with the thoughts under them, the bids, the stop at the hammer, the box that opens, the host) and lets ffmpeg make the GIF from a palette of its frames. The page is paused and moved by its own progress bar, so the same replay gives the same frames.
+`capture_replay.mjs` starts a file server on 127.0.0.1 (a port the system picks) that serves `viewer/` and the replay file, drives the replay page in the browser through the Chrome DevTools Protocol, and takes screenshots. For a GIF it follows a storyboard (a few lines of the talk, the question who will win, the bids, the stop at the hammer, the box that opens, the host) and lets ffmpeg make the GIF from a palette of its frames. The page is paused and moved by its own progress bar, so the same replay gives the same frames.
 
 The pictures of the replay page are the lot GIF in the READMEs and the awards page and the review page in [docs/how-it-works.md](../../docs/how-it-works.md), each in the light and in the dark theme:
 
@@ -30,7 +30,7 @@ The pictures of the replay page are the lot GIF in the READMEs and the awards pa
 R=docs/demo/trial-d01-r1.json    # the night of the pictures; any replay.json from auction-night export works
 for t in light dark; do
   node tools/readme_assets/capture_replay.mjs --replay $R --lot 5 --lang zh --theme $t --out docs/assets/lot-$t.gif
-  node tools/readme_assets/capture_replay.mjs --replay $R --view awards --lang zh --theme $t --height 582 --out docs/assets/awards-$t.png
+  node tools/readme_assets/capture_replay.mjs --replay $R --view awards --lang zh --theme $t --height 762 --out docs/assets/awards-$t.png
   node tools/readme_assets/capture_replay.mjs --replay $R --view review --lang zh --theme $t --height 641 --out docs/assets/review-$t.png
 done
 ```

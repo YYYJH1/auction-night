@@ -1,9 +1,11 @@
 // Which animation plays which format. Each entry offers the same five things:
-//   duration(lot)            length in seconds at normal speed
-//   hammerAt(lot)            seconds into the animation at which the hammer falls
-//   afterHammer(lot)         seconds into the animation at which the next new thing shows after
+//   duration(lot, rest)      length in seconds at normal speed
+//   hammerAt(lot, rest)      seconds into the animation at which the hammer falls
+//   afterHammer(lot, rest)   seconds into the animation at which the next new thing shows after
 //                            the hammer: the box that opens, else the end of the animation
-//   frameAt(lot, t, ctx)     the picture at time t, a plain object (pure)
+//   frameAt(lot, t, ctx)     the picture at time t, a plain object (pure); ctx.rest is `rest`
+// `rest` ({seat: seconds}, optional) makes the sealed envelopes and the English bar rest on a
+// seat long enough to run over its line (envelopes.js, english.js); the others ignore it.
 //   mount(doc, parent, lot, ctx)   build the DOM once, then view.update(frame), which returns
 //                            the sentence it wrote under the picture
 // The sealed formats share the envelopes, English has its price bar and Dutch its clock. A
@@ -23,8 +25,8 @@ const ENVELOPES = Object.freeze({
   id: 'envelopes',
   duration: envelopes.duration,
   hammerAt: envelopes.hammerAt,
-  afterHammer: (lot) => {
-    const plan = envelopes.layout(lot);
+  afterHammer: (lot, rest) => {
+    const plan = envelopes.layout(lot, rest);
     return plan.blind ? plan.revealAt : plan.total;
   },
   frameAt: envelopes.frameAt,

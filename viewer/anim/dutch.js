@@ -125,6 +125,7 @@ export function hammerAt(lot) {
  *   lit      how many cells have lit up; price the price of the cell the clock is on, or null
  *   buyer    {seat, price, level} once the clock has come to rest on a sale, else null
  *   rested   true once the clock has come to rest (also when nothing was bought)
+ *   turn     always null: nobody's bid is shown before the hammer
  *   verdict  null before the hammer; then {unsold, winner, price, payments, rule, ...}
  *   reveal   always null: only the blind box has one
  */
@@ -157,6 +158,7 @@ export function frameAt(lot, t) {
     price: lit > 0 ? plan.ladder[lit - 1] : null,
     buyer: rested ? sale : null,
     rested,
+    turn: null,
     verdict: hammered ? verdictOf(lot) : null,
     reveal: null,
   };

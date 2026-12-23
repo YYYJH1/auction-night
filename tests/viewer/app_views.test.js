@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { clock } from '../../viewer/lib/format.js';
-import { momentStart } from '../../viewer/lib/highlights.js';
+import { linkTarget } from '../../viewer/lib/highlights.js';
 import { STR } from '../../viewer/lib/strings.js';
 import { createStage } from '../../viewer/ui/stage.js';
 import { launch, STAGE_PARTS, withPage } from './app_harness.js';
@@ -40,7 +40,7 @@ const paced = createStage(new FakeDocument(), new FakeDocument().createElement('
 /** The second of its lot at which the highlight with that id begins. */
 function startOf(id) {
   const light = sealed.highlights.find((h) => h.id === id);
-  return momentStart(sealed.lot(light.lot), paced.scriptOf(light.lot), light);
+  return linkTarget(sealed.lot(light.lot), paced.scriptOf(light.lot), light).t;
 }
 
 /** Play the recap through at the top speed and note the lots in the order they were on show. */
@@ -264,16 +264,25 @@ test('the address of a highlight opens its lot at the moment where it begins, an
     assert.ok(seconds(page.text('time')) >= seconds(clock(startOf(7))));
   }));
 
-test('a moment that opens in the talk begins at a line, one that opens with the lot at the start', () =>
+test('a moment that opens in the talk begins at a line, one with the lot at the start, a missed reading at the hammer', () =>
   withPage(loaded(), async (page) => {
-    page.navigate(momentHash(2));
-    assert.equal(page.currentLot(), '1');
-    const second = paced.scriptOf(1).beats.filter((beat) => beat.kind === 'talk')[1];
-    assert.equal(startOf(2), second.start, 'the second line of lot 1: seat 2 speaks after seat 1');
-    assert.equal(timeOf(page), clock(second.start));
+    page.navigate(momentHash(4));
+    assert.equal(page.currentLot(), '2');
+    const line = paced.scriptOf(2).beats.find((beat) => beat.kind === 'talk' && beat.seat === 2);
+    assert.equal(startOf(4), line.start, 'what seat 2 claimed is its line in lot 2');
+    assert.equal(timeOf(page), clock(line.start));
     page.navigate(momentHash(3));
     assert.equal(page.currentLot(), '2');
     assert.equal(timeOf(page), '0:00', 'a highlight of the whole lot begins at its start');
+    page.navigate(momentHash(2));
+    assert.equal(page.currentLot(), '1');
+    assert.equal(startOf(2), paced.scriptOf(1).hammerAt, 'what a seat read in a purse is told at the hammer');
+    assert.equal(timeOf(page), clock(startOf(2)));
+    const mind = page.el('lot-stage').querySelector('.now-mind');
+    assert.ok(!mind.classList.contains('is-pending'));
+    assert.equal(mind.querySelector('.mind-speaker .seat-no').textContent, '2', 'the panel shows the seat that read it');
+    const { target, guess, truth } = sealed.guess(1, 2);
+    assert.ok(mind.textContent.includes(STR.lens.reading(target, `「${sealed.codename(target)}」`, guess, truth)));
   }));
 
 test('a moment in the lot on show seeks inside it, and an unknown moment does nothing', () =>

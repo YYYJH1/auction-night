@@ -70,8 +70,38 @@ export const STR = Object.freeze({
     soon: '开拍前，每个座位说一句话。',
     bidding: '正在出价。',
     go: '继续',
-    goBox: '继续，开箱看真值',
+    goBox: '开箱看真值',
     note: '每次落槌都会停一下。不想停，可以关掉控制栏里的「落槌时暂停」。',
+    // Over the panel while the bids are shown: who is on show, with what.
+    hammer: '落槌',
+    bid: (n) => `出价 ${n}`,
+    exit: (n) => `${n} 退出`,
+    why: (word, reason) => (reason === '' ? word : `${word}（${reason}）`),
+    all: '全部预算',
+    was: '刚才说',
+    sealed: (n) => (n === 0 ? '全部拆开了' : `还剩 ${n} 封没拆`),
+    standing: (n) => `场上还剩 ${n} 人`,
+  }),
+
+  // Before the bids of a lot the audience is asked who will take it.
+  bet: Object.freeze({
+    title: '谁会拍下这件？',
+    hint: '点一个座位就算猜。不猜的话，几秒后照常开拍。',
+    skip: '直接看出价',
+    tally: (hits, total) => `今晚猜中 ${hits} / ${total}`,
+    void: '这一件流拍了，不算。',
+  }),
+
+  // After the hammer the panel shows what one seat wrote in private for the lot.
+  mind: Object.freeze({
+    label: '选手当时怎么想',
+    said: '嘴上说',
+    thought: '心里想',
+    read: '读心',
+    others: '看别人的',
+    exit: (n) => `退出价 ${n}`,
+    grab: (n) => `出手价 ${n}`,
+    more: (n) => `改价时还有 ${n} 段独白，全文在下面的公开频道里。`,
   }),
 
   // The question the audience is asked about one lot of a night, and how it came out.
@@ -102,11 +132,57 @@ export const STR = Object.freeze({
     unplayed: '未开拍',
   }),
 
+  // The running earnings beside the lot card, and what one lot did for its winner.
+  standings: Object.freeze({
+    title: '目前盈余',
+    lead: '领先',
+    none: '—',
+    gain: (value, paid, gain) => {
+      const made = gain > 0 ? `赚 ${gain}` : gain < 0 ? `亏 ${-gain}` : '不赚不亏';
+      return `估值 ${value}，付 ${paid}，${made}`;
+    },
+  }),
+
+  // The ranking of the night: under the last lot, and on the awards page.
+  ranking: Object.freeze({
+    title: '今晚名次',
+    columns: Object.freeze(['名次', '座位', '盈余', '任务分', '总分']),
+    rank: (n) => `第 ${n} 名`,
+    unranked: '不排名',
+    note: '盈余是拍到的东西值多少，减去付了多少。完成秘密任务另外加分。规则机器人不参加排名。',
+    tally: (hits, total) => `你今晚猜了 ${total} 件，猜中 ${hits} 件。`,
+    gate: Object.freeze({
+      title: '今晚名次先不写',
+      body: '看完最后一件，或者看完三分钟版，名次会自动出现在这里。也可以现在就看。',
+      open: '现在看名次',
+    }),
+  }),
+
+  // The secret missions that a lot settled, told once its hammer has fallen (lib/missions.js).
+  missions: Object.freeze({
+    news: ({ seat, kind, done, why, price, threshold, need, tag, bonus }, name) => {
+      const plus = bonus > 0 ? `，任务分 +${bonus}` : '';
+      if (kind === 'collector') return `${seat} 号${name}的收藏任务完成了，集齐 ${need} 件「${tag ?? '?'}」${plus}。`;
+      const whose = `${seat} 号${name}的托儿任务`;
+      if (done) return `${whose}完成了，成交价 ${price} 到了 ${threshold ?? '?'}，买家不是自己${plus}。`;
+      if (why === 'self') return `${whose}砸了，东西被自己买下。`;
+      if (why === 'unsold') return `${whose}没成，这一件流拍了。`;
+      if (why === 'low') return `${whose}没成，成交价 ${price} 没到 ${threshold}。`;
+      return `${whose}没成。`;
+    },
+  }),
+
   stage: Object.freeze({
     lotOf: (n, total) => `第 ${n} / ${total} 件`,
     tier: (t) => `档位 ${t}`,
     reserve: (r) => `保留价 ${r}`,
     noLot: '这一件没有开拍。',
+    // Words of the host for figures of the page, and what they mean. A sentence goes under the line
+    // of the host that uses the word (termsIn in lib/lines.js).
+    hostTerms: Object.freeze([
+      Object.freeze({ word: '超额收益', means: '超额收益是和照教科书出价相比多赚的钱，不是这一件的盈亏。' }),
+      Object.freeze({ word: '后悔值', means: '后悔值是假如事先知道别人怎么出，这一件还能多赚的钱。' }),
+    ]),
     // The line on a lot in which the cost gate skipped some seats: from which lot on, and which seats.
     capNote: (from, seats) =>
       `费用上限：这一夜从第 ${from} 件起，模型座位因为费用上限不再行动。本件没有出价的座位：${seats.join('、')} 号。`,
@@ -114,6 +190,7 @@ export const STR = Object.freeze({
     chat: '公开频道',
     chatEmpty: '这一件没有人发言。',
     silent: '（这一轮没有说话）',
+    broken: '违约',
     chatNote: '频道里只显示代号。型号在座位卡的小字里。',
     host: '主持人',
     sittingOut: '本件不在场',
@@ -396,8 +473,8 @@ export const STR = Object.freeze({
 
   lens: Object.freeze({
     label: '底牌镜头',
-    on: '底牌镜头已开：以下是选手当时没看到的内容，包括私密估值、预算、任务、作战计划和内心独白。',
-    off: '底牌镜头已关：只显示选手当时看得到的公开信息。',
+    on: '底牌镜头已开。选手当时没看到的估值、预算、任务和作战计划现在就能看，每件的内心独白等落槌以后再看。',
+    off: '底牌镜头已关：每件拍品只显示选手当时看得到的公开信息。',
     value: (n) => `估值 ${n}`,
     appraisal: (n) => `鉴定价 ${n}`,
     budget: (budget, left) => (left === null ? `预算 ${budget}` : `预算 ${budget}，此时还剩 ${left}`),
@@ -412,8 +489,15 @@ export const STR = Object.freeze({
     shill: (lot, threshold) =>
       `任务（托儿）：让第 ${lot ?? '?'} 件的成交价不低于 ${threshold ?? '?'}，而且买下它的不是自己`,
     missionUnknown: '任务：未知类型',
-    guess: (target, name, guess, truth) =>
-      `读心：猜 ${target} 号${name}还剩 ${guess ?? '?'}${truth === null ? '' : `，实际 ${truth}`}`,
+    // A reading of another seat's purse. The public channel names it, the panel labels it by itself.
+    reading: (target, name, guess, truth) =>
+      `猜 ${target} 号${name}还剩 ${guess ?? '?'}${truth === null ? '' : `，实际 ${truth}`}`,
+    guess: (target, name, guess, truth) => `读心：${STR.lens.reading(target, name, guess, truth)}`,
+    // What a seat had for a lot and what it had left to spend, in one line.
+    cards: (kind, value, left) => {
+      const worth = value === null ? null : kind === 'appraisal' ? `鉴定价 ${value}` : `估值 ${value}`;
+      return [worth, left === null ? null : `还剩 ${left}`].filter((part) => part !== null).join(' · ');
+    },
     noCard: '没有这个座位的底牌记录。',
     phases: Object.freeze({
       plan: '开场独白',
@@ -453,7 +537,7 @@ export const STR = Object.freeze({
     sold: (seat, name, price) => `${seat} 号${name}拍得，成交价 ${price}`,
     unsold: '流拍，没有人拍到。',
     allPay: (n) => `${n} 个座位付了钱，各付自己的出价。`,
-    tie: (listed) => `${listed}出价相同，按平局键决定。`,
+    tie: (listed) => `${listed}出价相同，按事先抽好的签决定。`,
     out: (listed) => `${listed}预算用尽，出局。`,
     openBox: (value) => `开箱：真值是 ${value}`,
     over: (d) => `成交价比真值高 ${d}，赢家多付了。`,
@@ -467,7 +551,7 @@ export const STR = Object.freeze({
   }),
 
   english: Object.freeze({
-    rule: '价格一路往上涨，座位在自己的退出价上离场。最后留下的人赢，按倒数第二个离场的价格买下。',
+    rule: '价格一路往上涨，座位在自己的退出价上离场。最后留下的人赢，按最后一个离场的人的退出价买下。',
     intro: (start) => (start > 0 ? `价格从保留价 ${start} 开始上涨。` : '价格从 0 开始上涨。'),
     startNote: (start) => `从保留价 ${start} 起步`,
     nobody: '没有人参加这一件。',
@@ -486,7 +570,7 @@ export const STR = Object.freeze({
     ghostMark: (exit) => `赢家的退出价 ${exit}`,
     ghost: (seat, name, exit, price) => {
       const head = `底牌镜头：${seat} 号${name}的退出价是 ${exit}`;
-      if (exit > price) return `${head}。这个数没有公开，成交价只由倒数第二个离场的人定在 ${price}。`;
+      if (exit > price) return `${head}。这个数没有公开，成交价只由最后一个离场的人定在 ${price}。`;
       return exit === price ? `${head}，和成交价一样高。` : `${head}。`;
     },
   }),
@@ -558,7 +642,7 @@ export const STR = Object.freeze({
     Object.freeze({
       id: 'excess',
       term: '相对教科书',
-      text: '这一件的实际收益，减去照参考出价本来会得到的收益。为正说明偏离教科书反而多赚了，为负说明偏离让自己吃了亏，正负都照实显示。',
+      text: '这一件的实际收益，减去照参考出价本来会得到的收益，主持人叫它超额收益。为正说明偏离教科书反而多赚了，为负说明偏离让自己吃了亏，正负都照实显示。',
     }),
     Object.freeze({
       id: 'highest',
@@ -593,7 +677,7 @@ export const STR = Object.freeze({
     Object.freeze({
       id: 'lens',
       term: '底牌镜头',
-      text: '像扑克转播亮出底牌：打开时能看到选手当时不知道的私密信息，比如各人的估值、预算和任务，关掉时只剩公开信息。',
+      text: '像扑克转播亮出底牌：打开时能看到选手当时不知道的私密信息，比如各人的估值、预算和任务，关掉时每件拍品只剩公开信息。',
     }),
   ]),
 });

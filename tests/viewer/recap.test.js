@@ -8,8 +8,9 @@ import { formatPageHash } from '../../viewer/lib/route.js';
 import { buildScript } from '../../viewer/lib/script.js';
 import { STR } from '../../viewer/lib/strings.js';
 import { mountRecapBar } from '../../viewer/ui/recap.js';
+import { createStage } from '../../viewer/ui/stage.js';
 import { FakeDocument } from './fake_dom.js';
-import { CLOCKS, fixture, modelOf, SEALED, twelveLotReplay } from './helpers.js';
+import { CLOCKS, fixture, loadNight, modelOf, NIGHTS, SEALED, twelveLotReplay } from './helpers.js';
 
 const sealed = modelOf(SEALED);
 const clocks = modelOf(CLOCKS);
@@ -350,4 +351,38 @@ test('showing a segment replaces the caption of the one before', () => {
   assert.equal(all(root, '.recap-kicker').length, 1);
   assert.equal(text(one(root, '.recap-kicker')), '三分钟看完一夜 · 第 3 / 4 段');
   assert.equal(all(root, '.recap-light').length, 2);
+});
+
+// ---------------------------------------------------------- the published nights at this pace
+
+// The three-minute version of each published night, as the stage times it: its length and, for
+// each segment, the lot and the stretch of it that is shown. What only the reading pace does
+// (the asking before the bids, the looks back at what was said) must not move them.
+const PUBLISHED = [
+  [171.32799999999997, [[1, 19.354999999999997, 35.663], [3, 19.895, 37.795], [5, 21.155, 40.155], [6, 7.325, 29.819999999999993], [7, 4.359999999999999, 36.36], [8, 7.915, 37.21], [10, 18.880000000000003, 39.21]]],
+  [170, [[2, 4.350000000000001, 36.35], [3, 7.955000000000005, 39.955000000000005], [4, 6.734999999999999, 38.735], [8, 4.844999999999999, 36.845], [12, 6.665000000000006, 38.665000000000006]]],
+  [164.98000000000002, [[2, 8.505, 36.620000000000005], [5, 9.555, 40.42], [6, 5.024999999999999, 37.025], [8, 5.160000000000004, 37.160000000000004], [9, 5.155000000000001, 37.155]]],
+  [176.16, [[6, 4.574999999999996, 36.574999999999996], [7, 14.675, 28.675], [8, 6.645000000000003, 38.645], [9, 3.192, 35.192], [10, 10.82, 32.980000000000004], [12, 7.700000000000003, 39.7]]],
+  [168.435, [[2, 7.920000000000001, 35.13], [3, 21.065000000000005, 38.965], [4, 15.71, 38.690000000000005], [5, 7.519999999999996, 39.519999999999996], [8, 12.635, 36.98], [12, 7.020000000000003, 39.02]]],
+  [166.92000000000002, [[2, 4.079999999999998, 36.08], [3, 13.555000000000001, 36.49], [5, 9.690000000000001, 40.825], [7, 11.645, 29.495], [11, 4.720000000000006, 36.720000000000006], [12, 18.9, 37.9]]],
+  [173.635, [[2, 4.079999999999998, 36.08], [4, 6.6850000000000005, 37.385000000000005], [5, 7.295000000000002, 39.295], [6, 17.98, 38.915], [7, 14.89, 28.89], [9, 4.170000000000002, 36.17]]],
+];
+
+test('the three-minute version of each published night keeps its segments and its length', () => {
+  assert.equal(NIGHTS.length, PUBLISHED.length);
+  NIGHTS.forEach((path, i) => {
+    const model = indexReplay(loadNight(path));
+    const doc = new FakeDocument();
+    const stage = createStage(doc, doc.createElement('main'), model);
+    const plan = planRecap(model, stage.recapScriptOf);
+    const [length, segments] = PUBLISHED[i];
+    const same = (a, b, what) => assert.ok(Math.abs(a - b) < 1e-9, `${path} ${what}: ${a} is not ${b}`);
+    same(plan.length, length, 'length');
+    assert.deepEqual(plan.segments.map((s) => s.lot), segments.map(([lot]) => lot), path);
+    plan.segments.forEach((segment, n) => {
+      const [lot, from, to] = segments[n];
+      same(segment.from, from, `lot ${lot} from`);
+      same(segment.to, to, `lot ${lot} to`);
+    });
+  });
 });

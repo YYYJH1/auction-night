@@ -93,7 +93,7 @@ test('no rule asks for a fixed width wider than a phone, and no grid column is w
 });
 
 test('long text breaks instead of widening the page', () => {
-  for (const selector of ['.recap-text', '.light-text', '.winner-name', '.award-basis', '.award-rule dd', '.verdict-quote', '.verdict-basis', '.review-para', '.pred-text', '.now-line', '.now-mono', '.now-doing', '.host-line']) {
+  for (const selector of ['.recap-text', '.light-text', '.winner-name', '.award-basis', '.award-rule dd', '.verdict-quote', '.verdict-basis', '.review-para', '.pred-text', '.now-line', '.now-lead', '.now-num', '.mind-list dd', '.bet-cards', '.host-line']) {
     const found = rules(css).find((rule) => rule.selectors.some((s) => s === selector || s.endsWith(selector)) && /overflow-wrap:\s*anywhere/.test(rule.body));
     assert.ok(found, `${selector} breaks long words`);
   }

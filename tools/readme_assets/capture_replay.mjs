@@ -14,6 +14,8 @@
 //   3. For a GIF, takes one screenshot per frame along a storyboard, then lets ffmpeg make the
 //      GIF with a palette made from the frames (palettegen and paletteuse). The camera stays on
 //      the lot card and on what is under it: the panel that says what is going on, and the bids.
+//      The storyboard is the first lines of the talk, the asking before the bids when the lot
+//      has it, the bids, the stop at the hammer, the box that opens and the host.
 //
 // Required
 //   --replay <file>      a replay.json (schema auction-night/replay@1)
@@ -48,9 +50,8 @@ import { parseArgs } from 'node:util';
 import { Browser, chromeBin, makeWorkDir } from './lib/chrome.mjs';
 import { serve } from './lib/serve.mjs';
 import { animationFor } from '../../viewer/anim/index.js';
-import { readingOf } from '../../viewer/lib/lines.js';
 import { parseReplay } from '../../viewer/lib/load.js';
-import { buildScript } from '../../viewer/lib/script.js';
+import { readingScriptOf } from '../../viewer/lib/pace.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const VIEWER = path.resolve(HERE, '..', '..', 'viewer');
@@ -148,23 +149,19 @@ if (opt.view === 'lot' && !model.lotNos.includes(lotNo)) {
 
 // ------------------------------------------------------------------- the script of a lot
 
-/** The beats of a lot, as the page lays them out for a reader (viewer/ui/stage.js). */
+/** The beats of a lot, as the page lays them out for a reader (viewer/lib/pace.js). */
 function scriptOf(number) {
   const lot = model.lot(number);
-  const animation = animationFor(lot.format);
-  return buildScript(lot, animation.duration(lot), animation.hammerAt(lot), {
-    reading: readingOf(model, lot, opt.lens === 'on'),
-    afterHammer: animation.afterHammer(lot),
-  });
+  return readingScriptOf(model, lot, animationFor(lot.format), { lens: opt.lens === 'on' });
 }
 
 /**
  * The storyboard of a GIF: shots, each with the stretch of the lot it plays (seconds on the clock
  * of the lot) and how long it lasts in the GIF. It starts with the first line of the talk, so that
  * a reader who has animations turned off sees that. A line is shown much shorter than in the page,
- * first what was said and then what was thought; the envelopes, the clock or the price bar run
- * faster than in the page; the stop at the hammer (`stop`), the box that opens and the host are
- * held for a moment.
+ * one shot each, and so is the asking before the bids; the envelopes, the clock or the price bar
+ * run faster than in the page; the stop at the hammer (`stop`), the box that opens and the host
+ * are held for a moment.
  */
 function storyboard(number, lines) {
   const script = scriptOf(number);
@@ -172,15 +169,15 @@ function storyboard(number, lines) {
   const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
   const shots = [];
   for (const beat of script.beats.filter((b) => b.kind === 'talk').slice(0, lines)) {
-    const said = beat.thoughtAt ?? beat.end;
-    shots.push({ from: beat.start, to: said, secs: clamp((said - beat.start) * 0.25, 1, 1.3) });
-    if (said < beat.end) shots.push({ from: said, to: beat.end, secs: clamp((beat.end - said) * 0.12, 1.2, 1.6) });
+    shots.push({ from: beat.start, to: beat.end, secs: clamp((beat.end - beat.start) * 0.2, 1.2, 1.4) });
   }
+  // The end of the asking is the start of the bids: the last picture stays just short of it.
+  if (script.askAt !== null) shots.push({ from: script.askAt, to: script.bidStart - 0.05, secs: 1.2 });
   const hammer = script.stopAt ?? bidEnd;
-  shots.push({ from: script.bidStart, to: hammer, secs: clamp((hammer - script.bidStart) / 3, 2.4, 4) });
-  if (script.stopAt !== null) shots.push({ from: script.stopAt, to: script.stopAt, secs: 1.4, stop: true });
-  if (bidEnd > script.resumeAt) shots.push({ from: script.resumeAt, to: bidEnd, secs: clamp((bidEnd - script.resumeAt) * 0.5, 1.4, 1.8) });
-  if (script.hasHost) shots.push({ from: script.hostStart, to: script.hostStart + 1, secs: 1.8 });
+  shots.push({ from: script.bidStart, to: hammer, secs: clamp((hammer - script.bidStart) / 3, 2.4, 3.6) });
+  if (script.stopAt !== null) shots.push({ from: script.stopAt, to: script.stopAt, secs: 2.6, stop: true });
+  if (bidEnd > script.resumeAt) shots.push({ from: script.resumeAt, to: bidEnd, secs: clamp((bidEnd - script.resumeAt) * 0.5, 1.4, 1.6) });
+  if (script.hasHost) shots.push({ from: script.hostStart, to: script.hostStart + 1, secs: 1.6 });
   return { shots, script };
 }
 
@@ -256,36 +253,42 @@ try {
   await page.send('Emulation.setLocaleOverride', { locale: opt.lang === 'zh' ? 'zh-CN' : 'en-US' }).catch(() => {});
   const startHash =
     opt.view === 'lot' ? `#/n/${encodeURIComponent(nightId)}/lot/${lotNo}` : `#/n/${encodeURIComponent(nightId)}/lot/${model.lotNos[0]}`;
-  await page.goto(`${server.origin}/index.html?replay=replay.json${startHash}`);
-  await page.waitFor(
-    "document.querySelector('#lot-stage .lot-card') !== null || document.querySelector('#panel [role=alert]') !== null",
-    { what: 'the replay page to show a lot' },
-  );
-  const refused = await page.evaluate("document.querySelector('#panel [role=alert]')?.textContent ?? null");
-  if (refused !== null) throw new Error(`the replay page did not accept the replay: ${refused}`);
-
-  // Open the lens first, whatever is wanted. On the lot that asks the viewer to guess this also
-  // closes the question, which the progress bar cannot pass.
-  await page.evaluate(`(() => {
-    const lens = document.getElementById('lens');
-    if (lens.getAttribute('aria-checked') !== 'true') lens.click();
-    if (${opt.lens === 'off'}) lens.click();
-  })()`);
   /** Pause the page. From then on it only moves when this script moves it. */
   const pause = () =>
     page.evaluate(`(() => {
       const play = document.getElementById('btn-play');
       if (play.getAttribute('aria-pressed') === 'true') play.click();
     })()`);
-  await pause();
-  // The page reads "reduced motion" once, when it starts, and the picture of every moment should
-  // not depend on a transition that is half done. Asking for reduced motion now freezes the style
-  // sheet's animations and leaves the page's own animation alone.
-  const media = [
-    { name: 'prefers-color-scheme', value: opt.theme },
-    { name: 'prefers-reduced-motion', value: 'reduce' },
-  ];
-  await page.setMedia(media);
+
+  /** Load the page, set the lens and pause: nothing of the night has been shown to it yet. */
+  const open = async () => {
+    await page.setMedia([{ name: 'prefers-color-scheme', value: opt.theme }]);
+    await page.goto('about:blank');
+    await page.goto(`${server.origin}/index.html?replay=replay.json${startHash}`);
+    await page.waitFor(
+      "document.querySelector('#lot-stage .lot-card') !== null || document.querySelector('#panel [role=alert]') !== null",
+      { what: 'the replay page to show a lot' },
+    );
+    const refused = await page.evaluate("document.querySelector('#panel [role=alert]')?.textContent ?? null");
+    if (refused !== null) throw new Error(`the replay page did not accept the replay: ${refused}`);
+
+    // Open the lens first, whatever is wanted. On the lot that asks the viewer to guess this also
+    // closes the question, which the progress bar cannot pass.
+    await page.evaluate(`(() => {
+      const lens = document.getElementById('lens');
+      if (lens.getAttribute('aria-checked') !== 'true') lens.click();
+      if (${opt.lens === 'off'}) lens.click();
+    })()`);
+    await pause();
+    // The page reads "reduced motion" once, when it starts, and the picture of every moment should
+    // not depend on a transition that is half done. Asking for reduced motion now freezes the style
+    // sheet's animations and leaves the page's own animation alone.
+    await page.setMedia([
+      { name: 'prefers-color-scheme', value: opt.theme },
+      { name: 'prefers-reduced-motion', value: 'reduce' },
+    ]);
+  };
+  await open();
 
   /** Move the page to second t of the lot on show, by its own progress bar. */
   const seek = (t, length) =>
@@ -333,6 +336,9 @@ try {
     const script = scriptOf(lotNo);
     const at = AT === null ? script.duration : AT;
     const compact = await fitsAbove(script.duration);
+    // Measuring has shown the lot to its end, and then it is no longer asked about: a picture of
+    // the asking needs the page as it was.
+    if (script.askAt !== null && at >= script.askAt && at < script.bidStart) await open();
     await seek(at, script.duration);
     const camera = await page.evaluate(`${CAMERA}(${JSON.stringify(opt.scene)}, ${HEIGHT}, ${compact})`);
     await writePicture(await shoot(camera));

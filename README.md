@@ -14,7 +14,7 @@
 
 <p align="center"><picture>
 <source media="(prefers-color-scheme: dark)" srcset="docs/assets/lot-dark.gif">
-<img alt="The replay page playing one lot: the seats talk, each with a private thought under the line, the sealed bids open one by one, the hammer falls and the blind box shows its true value" src="docs/assets/lot-light.gif" width="880"></picture><br>
+<img alt="The replay page playing one lot: the seats talk, the page asks who will win, the sealed bids open one by one next to what each seat had said, the hammer falls and the blind box shows its true value" src="docs/assets/lot-light.gif" width="880"></picture><br>
 <sub>Lot 5 of night <code>trial-d01-r1</code>, played on 2026-11-02 (UTC) by Qwen, DeepSeek and Zhipu models: the blind box winner paid 95 for an item worth 84, the winner's curse.</sub></p>
 
 The site at <https://yyyjh1.github.io/auction-night/> has the replay of the demo night (the night of the GIF) and the leaderboard and the replays of season s1. The replay page is in Chinese.
@@ -74,7 +74,7 @@ On your turn the terminal shows what your seat may see, and you answer with numb
 
 ## Real models
 
-A night with real models goes through the API of Alibaba Cloud Model Studio (Bailian). The night in the GIF cost about \$1 (¥6.5). Season s1 played this line-up for six nights, so that every model sat at every seat once, and its leaderboard and replays are in [docs/seasons.md](docs/seasons.md). An open model on your own machine, served by vLLM or Ollama, plays a night at no cost. The commands and the details are in [docs/models.md](docs/models.md).
+A night with real models goes through the API of Alibaba Cloud Model Studio (Bailian). The night in the GIF cost about \$1 (¥6.5). Season s1 played this line-up for six nights, so that every model sat once at each of the six model seats, and its leaderboard and replays are in [docs/seasons.md](docs/seasons.md). An open model on your own machine, served by vLLM or Ollama, plays a night at no cost. The commands and the details are in [docs/models.md](docs/models.md).
 
 ## Learn more
 

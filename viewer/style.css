@@ -477,56 +477,22 @@ a.lot-link:hover {
   scroll-margin-top: calc(var(--topbar-h) + 12px);
 }
 
-/* Room for the verdict and the button, so that the page below does not move when the hammer
-   falls. The button for a finger is higher, and --now-touch is what it adds. */
-.now {
-  --now-room: 132px;
-  --now-touch: 0px;
-}
-
-/* The verdict of an all-pay lot is two lines longer. */
-.now.is-long {
-  --now-room: 184px;
-}
-
-/* On the lot of the question, one or two lines say after the hammer whether the guess was
-   right. */
-.now[data-guessed='1'] {
-  --now-room: 163px;
-}
-
-.now[data-guessed='2'] {
-  --now-room: 186px;
-}
-
-.now[data-phase='bid'],
-.now[data-phase='hammer'] {
-  min-height: calc(var(--now-room) + var(--now-touch));
-}
-
-/* On the lot card the speaker, the count, the button and the first line are there, unseen, so
-   that nothing moves when the line comes. A sentence stands in the place of the speaker. */
-.now[data-phase='card'] .now-who,
-.now[data-phase='card'] .now-count,
-.now[data-phase='card'] .now-next,
-.now[data-phase='card'] .now-lines {
-  visibility: hidden;
-}
-
+/* The head is one row: what is going on at the left, the count and the buttons at the right,
+   where they stay when the row has to break. It keeps the height of a button when it has none,
+   so that the words below stay where they are. */
 .now-head {
-  position: relative;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px 10px;
+  min-height: 32px;
 }
 
-.now-soon {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
+.now-lead {
   margin: 0;
-  font-size: 17px; /* that of the speaker's name */
+  font-size: 17px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .now-who {
@@ -541,12 +507,54 @@ a.lot-link:hover {
   overflow-wrap: anywhere;
 }
 
-.now-count {
+.now-num {
+  color: var(--accent);
+  font-size: 24px;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* A seat that gave no bid, or wanted more than it had: a sentence, not a number. */
+.now-num.is-note {
+  font-size: 16px;
+}
+
+.now-all {
+  padding: 0 8px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  color: var(--accent);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* What the lens shows of the seat, in the colour of what only the lens shows. */
+.now-cards {
+  color: var(--thought);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+}
+
+.now-side {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   margin-left: auto;
+}
+
+.now-count {
   font-size: 13px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+/* On the lot card the first line is there, unseen, so that nothing moves when it comes. */
+.now[data-phase='card'] .now-lines {
+  visibility: hidden;
 }
 
 .now-lines {
@@ -565,16 +573,26 @@ a.lot-link:hover {
   visibility: hidden;
 }
 
-.now-line,
-.now-doing {
+/* The words above the line that is said again with the bid keep their place in the talk, so that
+   the line does not move between the two. */
+.now-was {
+  display: block;
+  visibility: hidden;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.now[data-phase='bid'] .now-item.is-current .now-was {
+  visibility: visible;
+}
+
+.now-line {
   margin: 0;
   font-size: 21px;
   line-height: 1.5;
 }
 
 .now-line,
-.now-mono,
-.now-doing,
 .now-host .host-line {
   overflow-wrap: anywhere;
 }
@@ -588,23 +606,119 @@ a.lot-link:hover {
   font-size: 13.5px;
 }
 
-/* The two little circles of a thought stay in the gap under the line above it. */
-.now .thought.now-mono {
-  margin-top: 14px;
-  font-size: 15.5px;
+.pledge-broken {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 6px;
+  border: 1px solid var(--loss);
+  border-radius: 999px;
+  color: var(--loss);
+  font-size: 11.5px;
+  line-height: 1.5;
 }
 
-.now .thought.now-mono::before {
-  top: -9px;
+/* ------------------------------------------------------------------------- who takes it */
+
+.bet-hint {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 13.5px;
 }
 
-.now .thought.now-mono::after {
-  top: -13px;
+.bet-list {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
 }
 
-/* A thought that is not due yet keeps its place. */
-.now .thought.is-held {
-  visibility: hidden;
+.bet {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-2);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.bet:hover,
+.bet[aria-pressed='true'] {
+  border-color: var(--accent);
+}
+
+.bet[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.bet:focus-visible,
+.mind-pick:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* While the price of a Dutch auction falls the seats are only there to be looked at. */
+.bet:disabled {
+  color: var(--ink);
+  cursor: default;
+}
+
+.bet:disabled:not([aria-pressed='true']):hover {
+  border-color: var(--line);
+}
+
+.bet-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.bet-name,
+.bet-cards {
+  overflow-wrap: anywhere;
+}
+
+/* Where the two numbers do not fit on one line, they break between them, not inside a word. */
+.bet-cards {
+  color: var(--thought);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  word-break: keep-all;
+}
+
+/* The time there is left to pick: a thin line that gets shorter. */
+.bet-time {
+  height: 3px;
+  margin-top: 10px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--line);
+}
+
+.bet-time::before {
+  content: '';
+  display: block;
+  width: calc(var(--left, 0) * 100%);
+  height: 100%;
+  background: var(--accent);
+}
+
+/* ------------------------------------------------------------------------- after the hammer */
+
+.now-hammer {
+  margin-top: 10px;
+}
+
+.now-outcome {
+  min-width: 0;
 }
 
 .now-verdict .verdict-body {
@@ -615,16 +729,28 @@ a.lot-link:hover {
   font-size: 21px;
 }
 
-.now-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  margin-top: 14px;
+/* What the lot did to its winner, and the missions that it settled. */
+.now-facts {
+  margin-top: 8px;
+}
+
+.now-facts p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.now-gain {
+  font-size: 17px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.now-mission {
+  font-size: 14px;
 }
 
 .now-note {
-  margin: 0;
+  margin: 8px 0 0;
   font-size: 13.5px;
   color: var(--muted);
 }
@@ -635,6 +761,144 @@ a.lot-link:hover {
 
 .now-host .host-line {
   margin: 0;
+}
+
+/* What one seat wrote in private. */
+.now-mind {
+  min-width: 0;
+  margin-top: 14px;
+  padding: 10px 14px 12px;
+  border: 1px solid var(--thought);
+  border-radius: 12px;
+  background: var(--thought-bg);
+}
+
+.mind-who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.mind-speaker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mind-name {
+  overflow-wrap: anywhere;
+}
+
+.mind-num {
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.mind-list {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 12px;
+  margin: 8px 0 0;
+}
+
+.mind-list dt {
+  padding-top: 2px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.mind-list dd {
+  margin: 0;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.mind-line {
+  margin: 0;
+}
+
+.mind-line.is-silent {
+  font-style: italic;
+  color: var(--muted);
+}
+
+.mind-list .pledge {
+  margin-top: 2px;
+  font-size: 12.5px;
+}
+
+.mind-more {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.mind-others {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 10px;
+}
+
+.mind-others-label {
+  margin-right: 2px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.mind-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px 2px 3px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.mind-pick:hover,
+.mind-pick[aria-pressed='true'] {
+  border-color: var(--thought);
+}
+
+.mind-pick[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 1px var(--thought);
+}
+
+.mind-pick-name {
+  overflow-wrap: anywhere;
+}
+
+/* In the talk, the asking and the bids the panel keeps one height, that of the asking, so that
+   the envelopes below it stay where they are. After the hammer it may grow, and it does not get
+   lower either. Narrow screens have no such height, and neither has the three-minute version,
+   which asks nothing. */
+.now.has-bet:not([data-phase='ask']) {
+  min-height: 242px;
+}
+
+/* On a wide screen the result and what was thought stand side by side, the host below both. */
+.now-hammer.is-split {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  align-items: start;
+  gap: 12px 14px;
+}
+
+.now-hammer.is-split > .now-mind,
+.now-hammer.is-split > .now-host {
+  margin-top: 0;
+}
+
+.now-hammer.is-split > .now-host {
+  grid-column: 1 / -1;
 }
 
 /* ---------------------------------------------------------------- the audience's guess */
@@ -653,6 +917,14 @@ a.lot-link:hover {
 .now-q {
   margin: 14px 0 8px;
   font-weight: 600;
+}
+
+.now-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 14px;
 }
 
 /* The seats to choose from, each with what it said aloud. */
@@ -747,6 +1019,16 @@ a.lot-link:hover {
 .now-mine,
 .now-result {
   overflow-wrap: anywhere;
+}
+
+.now-result .now-tally {
+  color: var(--muted);
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.now-result .is-void {
+  color: var(--muted);
 }
 
 .now-result .is-hit strong {
@@ -1145,11 +1427,6 @@ a.lot-link:hover {
   color: var(--muted);
 }
 
-.env .thought {
-  margin-top: 14px;
-  font-size: 12px;
-}
-
 .verdict:empty {
   display: none;
 }
@@ -1207,15 +1484,6 @@ a.lot-link:hover {
   height: 6px;
   border-radius: 50%;
   background: var(--accent);
-}
-
-.sum-mono {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin: 8px 0 0;
-  padding: 0;
-  list-style: none;
 }
 
 /* ------------------------------------------------------------------- English: the price bar */
@@ -2481,6 +2749,10 @@ a.light-link:hover {
     animation: none !important;
     transition: none !important;
   }
+
+  .bet-time {
+    display: none;
+  }
 }
 
 /* ------------------------------------------------------------------------- narrow screens */
@@ -2496,6 +2768,20 @@ html {
   /* The bar scrolls away here, so nothing hides the top of the panel. */
   .now {
     scroll-margin-top: 12px;
+  }
+
+  .now.has-bet:not([data-phase='ask']) {
+    min-height: 0;
+  }
+
+  /* One column after the hammer: the result, what was thought, the host. */
+  .now-hammer.is-split {
+    display: block;
+  }
+
+  .now-hammer.is-split > .now-mind,
+  .now-hammer.is-split > .now-host {
+    margin-top: 14px;
   }
 
   .topbar {
@@ -2578,12 +2864,6 @@ html {
 
   .now {
     scroll-margin-top: 12px;
-  }
-}
-
-@media (max-height: 520px), (pointer: coarse) {
-  .now {
-    --now-touch: 13px;
   }
 }
 
@@ -2674,20 +2954,17 @@ html {
     order: 12;
   }
 
-  /* The lines are smaller here, which makes up for most of the higher button. */
   .now {
-    --now-touch: 5px;
     padding: 12px 14px 14px;
   }
 
   .now-line,
-  .now-doing,
   .now-verdict .verdict-main {
     font-size: 18px;
   }
 
-  .now .thought.now-mono {
-    font-size: 15px;
+  .bet-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .pick-list {
@@ -2743,8 +3020,14 @@ html {
     padding: 0 14px;
   }
 
-  .pick {
+  .pick,
+  .bet,
+  .mind-pick {
     min-width: 44px;
+    min-height: 44px;
+  }
+
+  .now-head {
     min-height: 44px;
   }
 
@@ -2880,5 +3163,240 @@ html {
 
   .ov-name {
     margin-left: 0;
+  }
+}
+
+/* ------------------------------------------- the running earnings and the ranking of the night */
+/* The earnings stand beside the lot card, the ranking under it after the last lot and at the top
+   of the awards page. The rules of this section for small screens are at its end. */
+
+.lot-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+
+/* The earnings take 310 px where there is room and 42% of a narrower row, but not less than the
+   270 px that keep a code name of four characters on one line. */
+.lot-top.has-standings {
+  grid-template-columns: minmax(0, 1fr) minmax(0, min(310px, max(270px, 42%)));
+}
+
+/* The spacing is tight so that eight seats are about as high as the lot card beside them. */
+.standings {
+  min-width: 0;
+  padding: 6px 8px 8px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel);
+}
+
+.standings .section-title {
+  margin: 0 0 3px 4px;
+  line-height: 1.3;
+}
+
+.standings-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The place of a seat does not change, so the colour of the figure and the frame of the leader
+   are what a reader looks for. */
+.standing {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 1px 6px 1px 2px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--panel-2);
+  line-height: 1.3;
+}
+
+.standing .seat-no {
+  min-width: 18px;
+  height: 18px;
+  font-size: 11px;
+}
+
+.standing.is-lead {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+/* The gain and loss classes colour the whole cell. The name stays in ink, so that only the figure
+   carries the colour. */
+.standing-name {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.standing-value {
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.standing.is-moved {
+  animation: pop 0.35s ease-out;
+}
+
+.ranking {
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--accent);
+  border-radius: 14px;
+  background: var(--panel);
+  scroll-margin-top: calc(var(--topbar-h) + 12px);
+}
+
+.ranking .section-title {
+  font-size: 15px;
+  color: var(--accent);
+}
+
+.rank-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.rank-table th,
+.rank-table td {
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+  vertical-align: middle;
+}
+
+.rank-table th:nth-child(-n + 2),
+.rank-table td:nth-child(-n + 2) {
+  text-align: left;
+}
+
+.rank-table thead th {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.rank-place,
+.rank-num {
+  white-space: nowrap;
+}
+
+.rank-seat {
+  font-weight: 400;
+}
+
+.rank-seat .seat-no {
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.rank-name {
+  overflow-wrap: anywhere;
+  vertical-align: middle;
+}
+
+.rank-total {
+  font-weight: 700;
+}
+
+.rank-row.is-first {
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+}
+
+.rank-row.is-first .rank-place,
+.rank-row.is-first .rank-name {
+  font-weight: 700;
+}
+
+.rank-row.is-first .rank-place {
+  color: var(--accent);
+}
+
+.rank-row.is-unranked {
+  color: var(--muted);
+}
+
+.rank-note {
+  margin: 8px 0 0;
+}
+
+.rank-tally {
+  margin: 6px 0 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.page-view > .gate,
+.page-view > .ranking {
+  margin: 0 0 20px;
+}
+
+/* One column below 860 px: the earnings follow the panel, so that the panel sits no lower than it
+   would without them. The wrapper of the lot card is no box here, which lets order place its two
+   children among the parts of the stage; the DOM keeps its order. */
+@media (max-width: 860px) {
+  .lot-top,
+  .lot-top.has-standings {
+    display: contents;
+  }
+
+  .lot-card {
+    order: -3;
+  }
+
+  .finale,
+  .now {
+    order: -2;
+  }
+
+  .standings {
+    order: -1;
+  }
+
+  .ranking {
+    scroll-margin-top: 12px;
+  }
+}
+
+@media (max-width: 430px) {
+  .ranking {
+    padding: 10px 8px;
+  }
+
+  .ranking .section-title,
+  .rank-note,
+  .rank-tally {
+    margin-left: 4px;
+  }
+
+  .rank-table {
+    font-size: 13.5px;
+  }
+
+  .rank-table th,
+  .rank-table td {
+    padding: 5px 4px;
+  }
+}
+
+@media (max-height: 520px) {
+  .ranking {
+    scroll-margin-top: 12px;
   }
 }

@@ -1,5 +1,7 @@
-// The awards page: one card per award, then the findings of the judges and the program (broken
-// pledges, false claims, collusion; ui/verdicts.js), then the reference list of the bots.
+// The awards page: the ranking of the night, then one card per award, then the findings of the
+// judges and the program (broken pledges, false claims, collusion; ui/verdicts.js), then the
+// reference list of the bots. The ranking tells how the night ended, so a gate stands in its
+// place until the night has been watched or the reader opens it.
 //
 // Every card says the rule the award is judged by and its lower limit, then what the replay
 // recorded: the winners and the figure that decided it, or "vacant this night" with the limit
@@ -10,7 +12,10 @@
 import { awardsFor } from '../lib/awards.js';
 import { h } from '../lib/dom.js';
 import { seatInfo } from '../lib/format.js';
+import { rankingOf } from '../lib/standings.js';
 import { STR } from '../lib/strings.js';
+import { mountGate } from './gate.js';
+import { mountRanking } from './ranking.js';
 import { mountVerdicts } from './verdicts.js';
 
 function winnerRow(doc, model, seat) {
@@ -75,12 +80,24 @@ function referenceRow(doc, model, item) {
   );
 }
 
+/** The ranking of the night or the gate in front of it; nothing for a replay that ranks nobody. */
+function mountNight(doc, parent, model, { revealed = false, onReveal = () => {}, tally = null }) {
+  if (rankingOf(model) === null) return null;
+  return revealed ? mountRanking(doc, parent, model, { tally }).root : mountGate(doc, parent, onReveal, STR.ranking.gate);
+}
+
 /**
- * Mount the awards page under `parent`. options.lens: the switch of the hole-card lens.
+ * Mount the awards page under `parent`.
+ * options: {lens, revealed, onReveal, tally}
+ *   lens      the switch of the hole-card lens, for the awards; the ranking does not ask for it
+ *   revealed  the ranking is on show; until then a gate stands in its place
+ *   onReveal  called when the reader opens the gate; the page then mounts the page again
+ *   tally     how the reader's guesses went, {hits, total} (lib/guess.js), written under the ranking
  * Returns {root, destroy}.
  */
 export function mountAwards(doc, parent, model, options = {}) {
   const data = awardsFor(model, { lens: options.lens === true });
+  const night = mountNight(doc, parent, model, options);
   const head = h(
     doc,
     'header',
@@ -107,5 +124,11 @@ export function mountAwards(doc, parent, model, options = {}) {
   mountVerdicts(doc, root, model, { lens: data.lens });
   root.appendChild(bots);
   parent.appendChild(root);
-  return { root, destroy: () => root.remove() };
+  return {
+    root,
+    destroy: () => {
+      night?.remove();
+      root.remove();
+    },
+  };
 }

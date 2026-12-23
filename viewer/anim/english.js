@@ -14,6 +14,10 @@
 // frameAt(lot, t, ctx) returns the whole picture at time t (seconds at normal speed) and draws
 // nothing. english_view.js turns a frame into DOM. The lot is a timeline entry of the replay,
 // raw or indexed (an indexed lot also knows its reserve price).
+//
+// ctx.rest, {seat: seconds}, is optional: how long it takes to run over what that seat said.
+// The bar then rests that long, within bounds, after that seat has left, while the panel shows
+// the words next to the price. Without it every rest after an exit is the same.
 
 import { clamp } from '../lib/safe.js';
 import { verdictOf } from './verdict.js';
@@ -25,6 +29,7 @@ export const TIMING = Object.freeze({
   climbMin: 0.5,
   climbMax: 1.6,
   hold: 0.9, // the bar rests after a seat has left
+  holdMost: 1.8, // with a rest given: the longest one
   verdict: 2.2, // the hammer, the winner and the price
   tail: 0.6,
 });
@@ -122,7 +127,8 @@ const smooth = (u) => u * u * (3 - 2 * u);
  * rests at: {kind: 'exit', seat, price, remaining} for a seat leaving, or {kind: 'price'} for
  * the last rise to the price of the hammer when no exit ends there. Times are in seconds:
  * t0 the climb starts, t1 the price is reached (the seat leaves), t2 the rest ends.
- * ctx.lens widens the scale so that the winner's exit price fits on it.
+ * ctx.lens widens the scale so that the winner's exit price fits on it, and ctx.rest is the
+ * rest of the head of this file.
  */
 export function layout(lot, ctx = {}) {
   const verdict = verdictOf(lot);
@@ -135,12 +141,13 @@ export function layout(lot, ctx = {}) {
   }
   const start = Math.min(reserve, stops.length === 0 ? reserve : stops[0].price);
 
+  const rest = ctx.rest ?? null;
   let at = TIMING.intro;
   let from = start;
   const timed = stops.map((stop) => {
     const t0 = at;
     const t1 = t0 + climbSeconds(stop.price - from);
-    const t2 = t1 + TIMING.hold;
+    const t2 = t1 + (rest !== null && stop.kind === 'exit' ? clamp(rest[stop.seat] ?? 0, TIMING.hold, TIMING.holdMost) : TIMING.hold);
     const row = { ...stop, from, t0, t1, t2 };
     at = t2;
     from = stop.price;
@@ -173,13 +180,13 @@ export function layout(lot, ctx = {}) {
 }
 
 /** Length of the animation in seconds at normal speed. */
-export function duration(lot) {
-  return layout(lot).total;
+export function duration(lot, rest) {
+  return layout(lot, { rest }).total;
 }
 
 /** Seconds into the animation at which the hammer falls (the lens does not move it). */
-export function hammerAt(lot) {
-  return layout(lot).verdictAt;
+export function hammerAt(lot, rest) {
+  return layout(lot, { rest }).verdictAt;
 }
 
 /**
@@ -192,6 +199,9 @@ export function hammerAt(lot) {
  *   standing    how many seats are still in the lot (not skipped, not left)
  *   last        the exit reached last, {seat, price, remaining}, else null
  *   winnerExit  the winner's own exit price: only with ctx.lens, and only from the hammer on
+ *   turn        from the first exit until the hammer: the seat that left last, {seat,
+ *               kind: 'exit', amount, left} with `left` how many are still in, or null when the
+ *               replay does not say; else null
  *   verdict     null before the hammer; then {unsold, winner, price, payments, rule, ...}
  *   reveal      always null: only the blind box has one
  */
@@ -249,6 +259,7 @@ export function frameAt(lot, t, ctx = {}) {
     standing: seats.filter((s) => s.state === 'in' || s.state === 'won').length,
     last: final === null ? null : { seat: final.seat, price: final.price, remaining: final.remaining },
     winnerExit: hammered ? plan.winnerExit : null,
+    turn: hammered || final === null ? null : { seat: final.seat, kind: 'exit', amount: final.price, left: final.remaining },
     verdict: hammered ? verdict : null,
     reveal: null,
   };

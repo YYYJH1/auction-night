@@ -11,7 +11,7 @@ const apply = (state, action, c = ctx) => reduce(state, action, c);
 const start = (options) => initialState(ctx, options);
 
 test('a night starts at lot 1, playing at normal speed, with the lens on', () => {
-  assert.deepEqual(start(), { lot: 1, t: 0, playing: true, speed: 1, lens: true, halt: true, hold: null, guess: null });
+  assert.deepEqual(start(), { lot: 1, t: 0, playing: true, speed: 1, lens: true, halt: true, hold: null, guess: null, bets: {}, shown: {}, mind: null });
 });
 
 test('a deep link chooses the first lot, an unknown lot falls back to the first played lot', () => {
@@ -281,12 +281,12 @@ test('unknown actions do nothing and states are never changed in place', () => {
 // -------------------------------------------------------------------- the stop at the hammer
 
 // Every lot here has two lines and a bid animation of 10 seconds, with the hammer at second 4
-// and the next new thing at second 7. With the lens there is a thought under each line and a
-// line of the host.
+// and the next new thing at second 7. The two sides of the lens are scripts of different
+// lengths, so that carrying the clock from one side to the other has something to do.
 const twoLines = { talk: [{ seat: 1, text: 'a' }, { seat: 2, text: 'b' }], host: 'h' };
 const readings = {
-  true: { lines: [{ open: 18, inner: 9 }, { open: 27, inner: 18 }], host: 36 },
-  false: { lines: [{ open: 18, inner: 0 }, { open: 27, inner: 0 }], host: 0 },
+  true: { lines: [27, 45], host: 36 },
+  false: { lines: [18, 27], host: 0 },
 };
 const scripts = Object.fromEntries(
   Object.entries(readings).map(([lens, reading]) => [lens, buildScript(twoLines, 10, 4, { reading, afterHammer: 7 })]),
@@ -296,7 +296,7 @@ const lit = scripts.true;
 const dark = scripts.false;
 const on = (state, action) => reduce(state, action, staged).state;
 const running = (change = {}) => ({ ...initialState(staged), ...change });
-const atHammer = (change = {}) => running({ t: lit.stopAt, hold: 'hammer', ...change });
+const atHammer = (change = {}) => running({ t: lit.stopAt, hold: 'hammer', shown: { 1: 'hammer' }, ...change });
 
 test('the clock runs while the viewer wants it and nothing holds it', () => {
   assert.equal(isMoving(running()), true);
@@ -381,27 +381,19 @@ test('the lens keeps the place in the lot, and held at the hammer it stays held 
   }
 });
 
-test('the next line: its start while playing, all of it while paused, the bids after the last', () => {
+test('the next line: the start of each line in turn, then the bids, playing or paused', () => {
   const [first, second] = lit.beats.filter((beat) => beat.kind === 'talk');
-  let state = running({ t: 0.5 });
-  state = on(state, { type: 'line' });
-  assert.equal(state.t, first.start);
-  state = on(state, { type: 'line' });
-  assert.equal(state.t, second.start);
-  state = on(state, { type: 'line' });
-  assert.equal(state.t, lit.bidStart);
-  assert.equal(state.playing, true);
-  assert.equal(on(state, { type: 'line' }), state, 'nothing in the bids');
-
-  let paused = running({ playing: false, t: 0.5 });
-  paused = on(paused, { type: 'line' });
-  assert.equal(paused.t, first.thoughtAt, 'the line and its thought');
-  paused = on(paused, { type: 'line' });
-  assert.equal(paused.t, second.thoughtAt);
-  assert.equal(paused.playing, false);
-  const plain = on(running({ playing: false, lens: false, t: 0.5 }), { type: 'line' });
-  assert.equal(plain.t, dark.beats.find((beat) => beat.kind === 'talk').start, 'no thought: where the line begins');
-
+  for (const playing of [true, false]) {
+    let state = running({ playing, t: 0.5 });
+    state = on(state, { type: 'line' });
+    assert.equal(state.t, first.start);
+    state = on(state, { type: 'line' });
+    assert.equal(state.t, second.start);
+    state = on(state, { type: 'line' });
+    assert.equal(state.t, lit.bidStart);
+    assert.equal(state.playing, playing);
+    assert.equal(on(state, { type: 'line' }), state, 'nothing in the bids');
+  }
   const s = running({ t: 0.5 });
   assert.equal(reduce(s, { type: 'line' }, ctx).state, s, 'a page without the scripts has no lines to step through');
 });

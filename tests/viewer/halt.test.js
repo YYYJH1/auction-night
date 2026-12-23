@@ -55,7 +55,7 @@ test('playing stops at the hammer by itself, with the verdict on the panel and n
     assert.equal(page.el('btn-play').getAttribute('aria-pressed'), 'false');
     const stage = page.el('lot-stage');
     assert.equal(panel(page).getAttribute('data-phase'), 'hammer');
-    assert.ok(!stage.querySelector('.now-actions').classList.contains('is-pending'));
+    assert.ok(!stage.querySelector('.now-go').classList.contains('is-pending'));
     assert.ok(!stage.querySelector('.now-note').classList.contains('is-pending'), 'the first stop is explained');
     assert.ok(stage.querySelector('.now .verdict-main'));
   }));
@@ -178,7 +178,11 @@ test('the next line button of the panel steps through the talk', () =>
     assert.equal(page.pendingFrames, 1, 'still playing, one clock');
     assert.equal(page.maxPending, 1);
     for (let i = 2; i <= talks.length; i += 1) next();
+    assert.equal(panel(page).getAttribute('data-phase'), 'bet', 'after the last line the audience is asked');
+    assert.equal(page.text('time'), timeAt(paced.scriptOf(1).askAt));
+    next();
     assert.equal(panel(page).getAttribute('data-phase'), 'bid');
+    assert.equal(page.text('time'), timeAt(paced.scriptOf(1).bidStart));
   }));
 
 test('the three-minute version has no switch, never stops and lasts as long as it did', () =>

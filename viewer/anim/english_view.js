@@ -4,11 +4,10 @@
 // property (--fill, how far the bar is filled), so CSS does the painting. The positions of the
 // exit marks and of the ticks are fixed when the lot is mounted, because the scale of the bar
 // does not change during a lot. Under the hole-card lens the bar also carries the exit price of
-// the winner, a number the table never saw, and the inner monologues.
+// the winner, a number the table never saw, whose words are put in when the hammer falls.
 
 import { h, setAttr, setText, toggle } from '../lib/dom.js';
 import { STR } from '../lib/strings.js';
-import { monologueList } from '../ui/monologue.js';
 import { renderVerdict } from '../ui/verdict.js';
 import { layout } from './english.js';
 import { verdictOf } from './verdict.js';
@@ -25,7 +24,7 @@ function place(el, fraction, row = null) {
 
 /**
  * Mount the price bar of a lot under `parent`. update(frame) returns the sentence of the frame.
- * ctx: {model, lens, reduceMotion, bidThoughts}  (bidThoughts is null when the lens is off)
+ * ctx: {model, lens, reduceMotion}
  */
 export function mountEnglish(doc, parent, lot, ctx) {
   const { model } = ctx;
@@ -51,10 +50,9 @@ export function mountEnglish(doc, parent, lot, ctx) {
     place(el, value / plan.top);
     return el;
   });
-  const ghost =
-    lens && plan.winnerExit !== null
-      ? h(doc, 'li', { class: 'eng-ghost is-pending' }, h(doc, 'span', { class: 'eng-ghost-label' }, STR.english.ghostMark(plan.winnerExit)))
-      : null;
+  // The words of the winner's own price are written only while the hammer has fallen.
+  const ghostLabel = h(doc, 'span', { class: 'eng-ghost-label' });
+  const ghost = lens && plan.winnerExit !== null ? h(doc, 'li', { class: 'eng-ghost is-pending' }, ghostLabel) : null;
   if (ghost !== null) place(ghost, plan.winnerExit / plan.top);
 
   const fill = h(doc, 'div', { class: 'eng-fill' });
@@ -106,11 +104,7 @@ export function mountEnglish(doc, parent, lot, ctx) {
   );
   const log = rows.length > 0 ? h(doc, 'ol', { class: 'sum-list eng-log' }, rows) : null;
 
-  const winnerNote =
-    lens && plan.winnerExit !== null && verdict.winner !== null
-      ? h(doc, 'p', { class: 'eng-ghost-note is-pending' }, STR.english.ghost(verdict.winner, quoted(verdict.winner), plan.winnerExit, verdict.price))
-      : null;
-  const { root: monologueRoot, items: monologues } = monologueList(doc, ctx.bidThoughts, model);
+  const winnerNote = lens && plan.winnerExit !== null && verdict.winner !== null ? h(doc, 'p', { class: 'eng-ghost-note is-pending' }) : null;
   // The log shows what happened for the eye. This line says the same to a screen reader.
   const live = h(doc, 'p', { class: 'eng-live visually-hidden', 'aria-live': 'polite' });
   const verdictBox = h(doc, 'div', { class: 'verdict' });
@@ -126,7 +120,6 @@ export function mountEnglish(doc, parent, lot, ctx) {
     log,
     winnerNote,
     verdictBox,
-    monologueRoot,
   );
   parent.appendChild(root);
   let verdictKey = -1;
@@ -150,9 +143,15 @@ export function mountEnglish(doc, parent, lot, ctx) {
     }
     marks.forEach((mark, i) => toggle(mark, 'is-pending', i >= frame.shown));
     rows.forEach((row, i) => toggle(row, 'is-pending', i >= frame.rowsShown));
-    if (ghost !== null) toggle(ghost, 'is-pending', frame.winnerExit === null);
-    if (winnerNote !== null) toggle(winnerNote, 'is-pending', frame.winnerExit === null);
-    monologues.forEach((item) => toggle(item, 'is-pending', frame.phase === 'intro'));
+    const own = frame.winnerExit;
+    if (ghost !== null) {
+      toggle(ghost, 'is-pending', own === null);
+      setText(ghostLabel, own === null ? '' : STR.english.ghostMark(own));
+    }
+    if (winnerNote !== null) {
+      toggle(winnerNote, 'is-pending', own === null);
+      setText(winnerNote, own === null ? '' : STR.english.ghost(verdict.winner, quoted(verdict.winner), own, verdict.price));
+    }
 
     let text = '';
     if (frame.verdict !== null) {

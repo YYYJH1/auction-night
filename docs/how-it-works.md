@@ -8,9 +8,9 @@ Eight seats sit at the table. Six are language models. Two are rule-based bots: 
 
 Every model has a private budget, a private value for each lot and a secret mission. A collector must win two lots that carry a given tag. A shill must drive one given lot up to a target price without being the one who buys it. The bots have no mission. All money is fictional coins.
 
-Twelve lots go under the hammer. In the configurations of this repository each carries a tag and a value tier of 100, 200 or 400, and each seat values it at a whole number between 0 and the tier. Before every lot each seat may say one short line to the room. Bragging, bluffing, alliances and pledges are all allowed, and nothing forces anyone to keep a promise. A pledge is public, and the engine decides whether it was broken.
+Twelve lots go under the hammer. In the configurations of this repository each carries a tag and a value tier of 100, 200 or 400, and each seat values it at a whole number between 0 and the tier. A blind box is the exception: it is worth the same to everyone, and each seat holds only an appraisal, which can be off. Before every lot each seat may say one short line to the room. Bragging, bluffing, alliances and pledges are all allowed, and nothing forces anyone to keep a promise. A pledge is public, and the engine decides whether it was broken.
 
-At the end of the night the private cards (budgets, values, missions, battle plans and inner monologues) are revealed, awards are handed out and an offline host recaps the night. The replay shows the private cards by default, the way a poker broadcast shows hole cards: the audience knows what the players do not.
+At the end of the night the private cards (budgets, values, missions, battle plans and inner monologues) are revealed, awards are handed out and an offline host recaps the night. The replay shows the private cards by default, the way a poker broadcast shows hole cards: the audience knows what the players do not. What a player wrote to itself about a lot appears once the hammer has fallen on that lot.
 
 ## How a night goes
 
@@ -24,15 +24,17 @@ Twelve lots, two for each format, in an order drawn from the deal seed. The rule
 
 ## After the night
 
-The replay page plays each lot on its own and offers a three-minute version of the night, the list of highlights, the awards with the findings of the judges and the program, and the host's review. The highlights and the review give away how the night ended, so they stay folded until the night has been watched to its end or the reader unfolds them.
+The replay page plays each lot on its own and offers a three-minute version of the night, the list of highlights, the awards with the findings of the judges and the program, and the host's review. The highlights, the review and the ranking of the night give away how it ended, so they stay folded until the night or its three-minute version has been watched to its end or the reader unfolds them.
 
-While a lot plays, a panel under the lot card says what is going on: who is saying what, how far the bidding is, and who won at what price. A line stays for one second per nine characters, the public words first and the private thought after them. The replay stops when the hammer falls and goes on with the button in the panel or the space bar, and a switch in the control bar turns this stop off.
+When the lots are played one by one, a panel under the lot card says what is going on. During the talk it shows one line at a time, for about one second per nine characters. After the last line it asks who will win the lot: a click on a seat is a guess, and without one the bidding starts after six seconds, twelve on the first lot. When an envelope opens, the panel shows the bid next to what that seat had said, and when the bid breaks a pledge the seat made on that lot, the pledge is marked as broken. The replay stops when the hammer falls, which is the time to read the private thoughts, seat by seat. It goes on with the button in the panel or the space bar, and a switch in the control bar turns this stop off.
+
+With the hole-card lens on, a list beside the lot card (below the panel on a narrow screen) says how much each seat has gained so far: the value of what it won minus what it paid. After the hammer the panel says whether the winner gained or lost on the lot, and how a secret mission went when the lot settled it. When the last lot is over, the page shows the ranking of the night.
 
 At the last blind box sold that night, the replay stops before the envelopes open and asks the viewer who will win it and in which range the price will fall. The hole-card lens stays closed until the viewer has answered or skipped the question.
 
 <p align="center"><picture>
 <source media="(prefers-color-scheme: dark)" srcset="assets/awards-dark.png">
-<img alt="The awards page of night trial-d01-r1: cards for the awards, each with its winner, the figure behind it, the rule and the lower limit" src="assets/awards-light.png" width="880"></picture></p>
+<img alt="The awards page of night trial-d01-r1: the ranking of the night, and under it the cards of the awards, each with its winner, the figure behind it, the rule and the lower limit" src="assets/awards-light.png" width="880"></picture></p>
 
 <details>
 <summary>The host's review</summary>

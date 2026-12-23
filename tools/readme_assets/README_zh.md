@@ -22,7 +22,7 @@ node tools/readme_assets/build.mjs
 
 ## 回放页的配图
 
-`capture_replay.mjs` 在 127.0.0.1 上启动一个文件服务器（端口由系统选定），服务器提供 `viewer/` 和回放文件。它通过 Chrome DevTools Protocol 驱动浏览器里的回放页，并截图。生成 GIF 时，它按分镜脚本走（几句发言和下面的独白、出价、落槌暂停、开箱、主持人），再让 ffmpeg 根据这些帧的调色板制作 GIF。页面处于暂停状态，由它自己的进度条推动，所以同一份回放得到同样的帧。
+`capture_replay.mjs` 在 127.0.0.1 上启动一个文件服务器（端口由系统选定），服务器提供 `viewer/` 和回放文件。它通过 Chrome DevTools Protocol 驱动浏览器里的回放页，并截图。生成 GIF 时，它按分镜脚本走（几句发言、问谁会拍下、出价、落槌暂停、开箱、主持人），再让 ffmpeg 根据这些帧的调色板制作 GIF。页面处于暂停状态，由它自己的进度条推动，所以同一份回放得到同样的帧。
 
 回放页的配图是 README 里的拍品 GIF，以及 [docs/how-it-works_zh.md](../../docs/how-it-works_zh.md) 里的颁奖页和复盘页，每张都有浅色和深色两个主题：
 
@@ -30,7 +30,7 @@ node tools/readme_assets/build.mjs
 R=docs/demo/trial-d01-r1.json    # 配图用的那一夜，auction-night export 导出的任何 replay.json 都可以
 for t in light dark; do
   node tools/readme_assets/capture_replay.mjs --replay $R --lot 5 --lang zh --theme $t --out docs/assets/lot-$t.gif
-  node tools/readme_assets/capture_replay.mjs --replay $R --view awards --lang zh --theme $t --height 582 --out docs/assets/awards-$t.png
+  node tools/readme_assets/capture_replay.mjs --replay $R --view awards --lang zh --theme $t --height 762 --out docs/assets/awards-$t.png
   node tools/readme_assets/capture_replay.mjs --replay $R --view review --lang zh --theme $t --height 641 --out docs/assets/review-$t.png
 done
 ```

@@ -7,8 +7,9 @@
 //
 // There are two paces. The default one is that of the three-minute version: a beat per line,
 // as long as the length of the line says, within narrow bounds. With `reading` (lib/lines.js)
-// the lot is paced for someone who reads it: a line stays as long as its words need, the public
-// line first and then what is under it, and the hammer is a moment to stop at.
+// the lot is paced for someone who reads it: a line stays as long as its words need, and the
+// hammer is a moment to stop at. At that pace the lot may also have a beat before the bids in
+// which the audience is asked who will take it (lib/pace.js says which lots do).
 
 import { clamp } from './safe.js';
 
@@ -18,7 +19,6 @@ export const BEATS = Object.freeze({
   talkPerChar: 0.045,
   talkMin: 1.5,
   talkMax: 4.2,
-  thoughtDelay: 0.35, // an inner monologue appears this long after the line it belongs to
   host: 2.6,
   tail: 0.9,
 });
@@ -28,6 +28,9 @@ export const READING = Object.freeze({
   base: 0.6, // seconds for the eye to find what is new
   least: 1.5,
   most: 18, // no single hold is longer, so that an unusually long replay cannot stall the page
+  glance: 18, // characters in a second when a line that was already read is run over again
+  ask: 6, // seconds in which the audience is asked who will win, before the bids
+  askFirst: 12, // the same on the first lot, where the viewer finds out what is asked
 });
 
 // The page stops at the hammer a moment after it falls, so that a float error cannot leave the
@@ -51,14 +54,14 @@ export function readSeconds(chars) {
  * without it the script does not know when the hammer falls and `hammerAt` is null.
  * With `reading` (readingOf in lib/lines.js) the lot is paced for reading, see the head of this
  * file. `afterHammer` is the second of the bid animation at which the next new thing shows
- * (animationFor(format).afterHammer(lot)).
- * Returns {beats, duration, bidStart, bidSeconds, hostStart, hasHost, hammerAt, stopAt,
- * resumeAt}, where hammerAt is the hammer on the clock of the lot, stopAt the moment at which
- * playback holds for it (null without a hammer) and resumeAt the moment at which it goes on. A
- * talk beat of the reading pace has `thoughtAt`, the moment at which the monologue under the
- * line shows, or null when the line has none.
+ * (animationFor(format).afterHammer(lot)). `ask`, when above 0, is the length in seconds of the
+ * beat between the last line and the bids in which the audience is asked.
+ * Returns {beats, duration, askAt, bidStart, bidSeconds, hostStart, hasHost, hammerAt, stopAt,
+ * resumeAt}, where askAt is the start of the asking (null without it), hammerAt the hammer on
+ * the clock of the lot, stopAt the moment at which playback holds for it (null without a
+ * hammer) and resumeAt the moment at which it goes on.
  */
-export function buildScript(lot, bidSeconds, hammerOffset = null, { reading = null, afterHammer = null } = {}) {
+export function buildScript(lot, bidSeconds, hammerOffset = null, { reading = null, afterHammer = null, ask = 0 } = {}) {
   const beats = [];
   let at = 0;
   const push = (kind, length, extra = {}) => {
@@ -67,16 +70,11 @@ export function buildScript(lot, bidSeconds, hammerOffset = null, { reading = nu
   };
   push('card', BEATS.card);
   lot.talk.forEach((line, index) => {
-    if (reading === null) {
-      push('talk', talkSeconds(line.text), { index, seat: line.seat });
-      return;
-    }
-    // Read what was said aloud first, then what was thought.
-    const { open, inner } = reading.lines[index];
-    const aloud = readSeconds(open);
-    const more = inner > 0 ? Math.min(inner / READING.perSecond, READING.most) : 0;
-    push('talk', aloud + more, { index, seat: line.seat, thoughtAt: inner > 0 ? at + aloud : null });
+    const seconds = reading === null ? talkSeconds(line.text) : readSeconds(reading.lines[index]);
+    push('talk', seconds, { index, seat: line.seat });
   });
+  const askAt = ask > 0 ? at : null;
+  if (askAt !== null) push('ask', ask);
   const bidStart = at;
   push('bid', bidSeconds);
   const hostStart = at;
@@ -89,21 +87,32 @@ export function buildScript(lot, bidSeconds, hammerOffset = null, { reading = nu
   }
   push('host', hostSeconds);
   push('tail', BEATS.tail);
-  const hammerAt = Number.isFinite(hammerOffset) ? bidStart + clamp(hammerOffset, 0, bidSeconds) : null;
+  let hammerAt = null;
+  if (Number.isFinite(hammerOffset)) {
+    const offset = clamp(hammerOffset, 0, bidSeconds);
+    hammerAt = bidStart + offset;
+    // The sum can round down by a hair, and the animation, which is handed the time less
+    // bidStart, would not show the hammer at that moment yet. The link of a highlight lands on
+    // this very moment in the reading pace, where another hair puts the hammer there.
+    if (reading !== null && hammerAt - bidStart < offset) hammerAt += 1e-9;
+  }
   const stopAt = hammerAt === null ? null : Math.min(hammerAt + AFTER_THE_HAMMER, hostStart);
   // Without an earlier new thing the page goes on with the host.
   let resumeAt = hostStart;
   if (Number.isFinite(afterHammer) && afterHammer < bidSeconds) {
     const after = Math.max(afterHammer, 0);
     resumeAt = bidStart + after;
-    // The sum can round down by a hair, and the animation, which is handed the time less
-    // bidStart, would not be at that second yet. Another hair puts it there.
+    // As with the hammer, a sum that rounds down would leave the animation just short of it.
     if (resumeAt - bidStart < after) resumeAt += 1e-9;
   }
-  return { beats, duration: at, bidStart, bidSeconds, hostStart, hasHost, hammerAt, stopAt, resumeAt };
+  return { beats, duration: at, askAt, bidStart, bidSeconds, hostStart, hasHost, hammerAt, stopAt, resumeAt };
 }
 
-/** What is on screen at time t. */
+/**
+ * What is on screen at time t: {t, duration, talks, speaker, ask, bidT, hostShown, done}.
+ * `ask` is null outside the beat of the asking, else {left}, the share of that beat that is
+ * still to come, from 1 down to 0.
+ */
 export function stateAt(script, t) {
   const at = clamp(Number.isFinite(t) ? t : 0, 0, script.duration);
   const talks = script.beats
@@ -112,15 +121,16 @@ export function stateAt(script, t) {
       index: beat.index,
       seat: beat.seat,
       shown: at >= beat.start,
-      thought: at >= (beat.thoughtAt ?? beat.start + BEATS.thoughtDelay),
       speaking: at >= beat.start && at < beat.end,
     }));
   const bidding = at >= script.bidStart;
+  const asking = script.askAt !== null && at >= script.askAt && !bidding;
   return {
     t: at,
     duration: script.duration,
     talks,
     speaker: talks.find((x) => x.speaking)?.seat ?? null,
+    ask: asking ? { left: (script.bidStart - at) / (script.bidStart - script.askAt) } : null,
     bidT: bidding ? Math.min(at - script.bidStart, script.bidSeconds) : null,
     hostShown: script.hasHost && at >= script.hostStart,
     done: at >= script.duration,
@@ -144,8 +154,5 @@ export function sameMoment(from, to, t) {
   const after = is.end - is.start;
   const offset = at - was.start;
   // Beats that start at different times can differ in the last bit of their lengths.
-  const moved = Math.abs(before - after) < 1e-9 ? is.start + offset : is.start + (offset / before) * after;
-  // There and back again (the lens off and on) lands on the moment a monologue shows, not a
-  // hair before it.
-  return typeof is.thoughtAt === 'number' && Math.abs(moved - is.thoughtAt) < 1e-9 ? is.thoughtAt : moved;
+  return Math.abs(before - after) < 1e-9 ? is.start + offset : is.start + (offset / before) * after;
 }

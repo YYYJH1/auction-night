@@ -115,7 +115,7 @@ test('the line comes after the lot card and the panel, before the note of the le
   stage.render(9, true);
   assert.deepEqual(
     [...root.children].map((c) => c.className.split(' ')[0]),
-    ['lot-card', 'now', 'cap-note', 'lens-note', 'bids', 'overlay', 'seats', 'chat-box', 'host'],
+    ['lot-top', 'now', 'cap-note', 'lens-note', 'bids', 'overlay', 'seats', 'chat-box', 'host'],
   );
 });
 
@@ -124,7 +124,7 @@ test('a lot the gate did not touch is drawn as before', () => {
   stage.render(3, true);
   assert.deepEqual(
     [...root.children].map((c) => c.className.split(' ')[0]),
-    ['lot-card', 'now', 'lens-note', 'bids', 'overlay', 'seats', 'chat-box', 'host'],
+    ['lot-top', 'now', 'lens-note', 'bids', 'overlay', 'seats', 'chat-box', 'host'],
   );
 });
 
@@ -156,6 +156,7 @@ test('under the lens the list of grab prices of a Dutch lot says not acted for a
   const draw = (reason) => {
     const { root, stage } = build(indexReplay(cutReplay(reason)));
     stage.render(8, true);
+    stage.update(stage.durationOf(8));
     return [...root.querySelectorAll('.dut-grab-list li')].map((li) => li.textContent);
   };
   const skipped = draw('budget_aborted');

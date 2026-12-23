@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { animationFor } from '../../viewer/anim/index.js';
-import { readingOf } from '../../viewer/lib/lines.js';
+import { glancesOf, readingOf } from '../../viewer/lib/lines.js';
 import { BEATS, buildScript, READING, readSeconds, sameMoment, stateAt, talkSeconds } from '../../viewer/lib/script.js';
 import { STR } from '../../viewer/lib/strings.js';
 import { CLOCKS, modelOf, SEALED } from './helpers.js';
@@ -90,9 +90,7 @@ test('lines appear one at a time, in order, and the speaker is the current line'
     shownBefore = shown;
     assert.equal(state.speaker, beat.seat);
     assert.equal(state.talks[beat.index].speaking, true);
-    assert.equal(state.talks[beat.index].thought, false, 'the monologue comes a moment later');
-    const later = stateAt(script, beat.start + BEATS.thoughtDelay + 0.01);
-    assert.equal(later.talks[beat.index].thought, true);
+    assert.deepEqual(Object.keys(state.talks[beat.index]).sort(), ['index', 'seat', 'shown', 'speaking'], 'a line is all there is to show');
   }
 });
 
@@ -147,12 +145,12 @@ const beatOf = (script, kind) => script.beats.find((beat) => beat.kind === kind)
 
 /** A lot of three lines, and what there is to read in it with and without the lens. */
 const lines = { talk: [{ seat: 1, text: 'a' }, { seat: 2, text: 'b' }, { seat: 3, text: 'c' }], host: 'h' };
-const withLens = { lines: [{ open: 45, inner: 18 }, { open: 3, inner: 0 }, { open: 1000, inner: 1000 }], host: 90 };
-const without = { lines: [{ open: 45, inner: 0 }, { open: 3, inner: 0 }, { open: 1000, inner: 0 }], host: 0 };
+const withLens = { lines: [45, 3, 1000], host: 90 };
+const without = { lines: [45, 3, 1000], host: 0 };
 const paced = (reading, lot = lines) => buildScript(lot, 10, 4, { reading, afterHammer: 7 });
 
 test('the time to read is a moment to find the text and a share per character, within bounds', () => {
-  assert.deepEqual(READING, { perSecond: 9, base: 0.6, least: 1.5, most: 18 });
+  assert.deepEqual(READING, { perSecond: 9, base: 0.6, least: 1.5, most: 18, glance: 18, ask: 6, askFirst: 12 });
   assert.ok(Object.isFrozen(READING));
   assert.equal(readSeconds(0), READING.least);
   assert.equal(readSeconds(3), READING.least);
@@ -161,15 +159,13 @@ test('the time to read is a moment to find the text and a share per character, w
   assert.equal(readSeconds(1000), READING.most);
 });
 
-test('a line stays as long as what was said takes to read, and then what was thought', () => {
+test('a line stays as long as what was said takes to read', () => {
   const script = paced(withLens);
   const [first, second, third] = talkBeats(script);
-  near(lengthOf(first), (0.6 + 45 / 9) + 18 / 9, 'said, then thought');
-  near(first.thoughtAt, first.start + 0.6 + 45 / 9, 'the thought comes when the line is read');
+  near(lengthOf(first), 0.6 + 45 / 9);
   near(lengthOf(second), READING.least, 'a short line stays the least time');
-  assert.equal(second.thoughtAt, null, 'no thought to wait for');
-  near(lengthOf(third), READING.most + READING.most, 'neither part is held longer than the most');
-  near(third.thoughtAt, third.start + READING.most);
+  near(lengthOf(third), READING.most, 'and a long one no longer than the most');
+  assert.ok(talkBeats(script).every((beat) => !('thoughtAt' in beat)), 'what was thought is not read before the hammer');
   assert.equal(beatOf(script, 'card').end, BEATS.card);
   near(lengthOf(beatOf(script, 'bid')), 10);
   near(lengthOf(beatOf(script, 'tail')), BEATS.tail);
@@ -187,11 +183,28 @@ test('the host stays as long as his line takes to read, at least as long as befo
   assert.equal(stateAt(none, none.duration).hostShown, false);
 });
 
-test('the thought of a line shows at its own moment', () => {
-  const script = paced(withLens);
-  const [first] = talkBeats(script);
-  assert.equal(stateAt(script, first.thoughtAt - 0.01).talks[0].thought, false);
-  assert.equal(stateAt(script, first.thoughtAt).talks[0].thought, true);
+test('the asking is a beat of its own between the last line and the bids', () => {
+  const script = buildScript(lines, 10, 4, { reading: withLens, afterHammer: 7, ask: 6 });
+  assert.deepEqual(script.beats.map((beat) => beat.kind), ['card', 'talk', 'talk', 'talk', 'ask', 'bid', 'host', 'tail']);
+  const beat = beatOf(script, 'ask');
+  assert.equal(script.askAt, beat.start);
+  assert.equal(script.askAt, talkBeats(script).at(-1).end);
+  assert.equal(script.bidStart, beat.end);
+  near(lengthOf(beat), 6);
+  assert.equal(stateAt(script, script.askAt - 0.001).ask, null);
+  assert.deepEqual(stateAt(script, script.askAt).ask, { left: 1 });
+  near(stateAt(script, script.askAt + 1.5).ask.left, 0.75);
+  near(stateAt(script, script.bidStart - 0.0006).ask.left, 0.0001);
+  assert.equal(stateAt(script, script.bidStart).ask, null);
+  assert.equal(stateAt(script, script.askAt + 1).bidT, null, 'the bids have not begun');
+  near(script.hammerAt, script.bidStart + 4);
+  for (const ask of [undefined, 0, -1]) {
+    const without = buildScript(lines, 10, 4, { reading: withLens, afterHammer: 7, ask });
+    assert.equal(without.askAt, null, String(ask));
+    assert.equal(without.beats.some((b) => b.kind === 'ask'), false);
+    assert.equal(stateAt(without, without.bidStart - 0.001).ask, null);
+    near(without.bidStart, script.askAt);
+  }
 });
 
 test('the page stops just after the hammer and goes on at the next new thing', () => {
@@ -228,7 +241,7 @@ test('without a reading the script is the one of the three-minute version, field
     push('tail', BEATS.tail);
     for (const options of [undefined, {}, { reading: null, afterHammer: null }]) {
       const { stopAt, resumeAt, ...rest } = buildScript(lot, bidSeconds, hammer, options);
-      assert.deepEqual(rest, { beats, duration: at, bidStart, bidSeconds, hostStart, hasHost: Boolean(lot.host), hammerAt: bidStart + hammer });
+      assert.deepEqual(rest, { beats, duration: at, askAt: null, bidStart, bidSeconds, hostStart, hasHost: Boolean(lot.host), hammerAt: bidStart + hammer });
       assert.equal(resumeAt, hostStart);
       near(stopAt, bidStart + hammer + 0.02);
     }
@@ -237,12 +250,11 @@ test('without a reading the script is the one of the three-minute version, field
 
 test('switching the lens keeps the beat: the same offset when the beat is as long, else the same share of it', () => {
   const on = paced(withLens);
-  const off = paced(without);
+  const off = paced({ lines: [20, 3, 1000], host: 0 }); // a first line of another length, to carry across
   const [first] = talkBeats(on);
   const [plain] = talkBeats(off);
   assert.equal(sameMoment(on, off, 0.5), 0.5, 'the card');
   near(sameMoment(on, off, first.start + 2), plain.start + (2 / lengthOf(first)) * lengthOf(plain), 'while it is said');
-  near(sameMoment(on, off, first.thoughtAt + 1), plain.start + ((lengthOf(plain) + 1) / lengthOf(first)) * lengthOf(plain), 'while the thought is read');
   near(sameMoment(on, off, on.bidStart + 3), off.bidStart + 3, 'in the bids');
   near(sameMoment(off, on, off.bidStart + 3), on.bidStart + 3);
   near(sameMoment(on, off, on.hostStart + 1), off.hostStart, 'a beat of no length takes every moment to its place');
@@ -252,21 +264,20 @@ test('switching the lens keeps the beat: the same offset when the beat is as lon
   assert.equal(sameMoment(on, off, -3), 0);
   assert.equal(sameMoment(on, off, Number.NaN), 0);
   near(sameMoment(off, on, sameMoment(on, off, on.bidStart + 3)), on.bidStart + 3, 'there and back');
-  const back = sameMoment(off, on, sameMoment(on, off, first.thoughtAt));
-  assert.equal(stateAt(on, back).talks[0].thought, true, 'a thought that was shown is still shown');
 });
 
-test('what there is to read: the public line and the pledge, then the thought and the reading of minds', () => {
+test('what there is to read before the hammer: the public line and the pledge, and the host', () => {
   const model = {
     codename: () => 'n',
-    thoughts: () => [{ phase: 'bid', text: 'not this one' }, { phase: 'talk', text: 'a b\u{1F600}' }],
+    thoughts: () => [{ phase: 'sealed', text: 'not this one' }, { phase: 'talk', text: 'a b\u{1F600}' }],
     guess: () => null,
   };
   const pledge = { target: 2, kind: 'no_bid', amount: null };
   const lot = { lot: 1, talk: [{ seat: 1, text: ' x y ', pledge: null }, { seat: 2, text: '', pledge }], host: 'h h' };
   const counted = (text) => Array.from(text.replace(/\s/g, '')).length;
   const silent = counted(STR.stage.silent) + counted(STR.stage.pledge(pledge, () => '「n」'));
-  assert.deepEqual(readingOf(model, lot, true), { lines: [{ open: 2, inner: 3 }, { open: silent, inner: 3 }], host: 2 });
-  assert.deepEqual(readingOf(model, lot, false), { lines: [{ open: 2, inner: 0 }, { open: silent, inner: 0 }], host: 0 });
+  assert.deepEqual(readingOf(model, lot, true), { lines: [2, silent], host: 2 });
+  assert.deepEqual(readingOf(model, lot, false), { lines: [2, silent], host: 0 }, 'what was thought is read later');
   assert.equal(readingOf(model, { ...lot, host: null }, true).host, 0);
+  assert.deepEqual(glancesOf(model, lot), { 1: 2 / READING.glance, 2: silent / READING.glance });
 });

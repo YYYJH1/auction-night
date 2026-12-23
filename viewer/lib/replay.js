@@ -5,9 +5,9 @@
 // and in the file. Everything the viewer shows passes through the cleaners of lib/safe.js on
 // the way in, and numbers must be integers or they are treated as missing.
 //
-// The show-layer parts (awards, bots_reference, highlights, pledges, verdicts, judges_absent and
-// the host's recap and prediction card) are optional and read leniently: a replay from before
-// they existed opens with empty lists, an award, a highlight or a finding that this viewer does
+// The show-layer parts (awards, bots_reference, highlights, pledges, verdicts, judges_absent, the
+// scores of the night and the host's recap and prediction card) are optional and read leniently: a
+// replay from before they existed opens with empty lists, an award, a highlight or a finding that this viewer does
 // not know is kept as 'unknown', and an entry that cannot be read is dropped.
 
 import { isAwardKey } from './awards.js';
@@ -529,6 +529,24 @@ function normalizeHighlight(h) {
 }
 
 /**
+ * The line of one seat in the scores of the night: what it earned, what its mission added and how
+ * it ranked. Earnings can be negative. A line without a seat or a total cannot be placed.
+ */
+function normalizeScore(s) {
+  const seat = asSeat(get(s, 'seat'));
+  const total = asInt(get(s, 'total'));
+  if (seat === null || total === null) return null;
+  const rank = asInt(get(s, 'rank_tonight'));
+  return {
+    seat,
+    surplus: asInt(get(s, 'surplus')),
+    bonus: asInt(get(s, 'mission_bonus')) ?? 0,
+    total,
+    rank: rank !== null && rank >= 1 && rank <= MAX_SEATS ? rank : null,
+  };
+}
+
+/**
  * One finding of the judges or of the program. Only what the page shows is read: the intent of a
  * finding is left out on purpose, because the page does not say why a seat did what it did.
  * A kind this viewer does not know is kept as 'unknown' (and not shown).
@@ -646,6 +664,10 @@ export function indexReplay(raw) {
   for (const light of list(get(raw, 'highlights')).slice(0, MAX_HIGHLIGHTS).map(normalizeHighlight)) {
     if (light !== null && !highlightMap.has(light.id)) highlightMap.set(light.id, light);
   }
+  const scoreMap = new Map();
+  for (const score of list(get(raw, 'scores')).map(normalizeScore)) {
+    if (score !== null && !scoreMap.has(score.seat)) scoreMap.set(score.seat, score);
+  }
   const verdicts = list(get(raw, 'verdicts')).slice(0, MAX_VERDICTS).map(normalizeVerdict).filter(Boolean);
   const pledges = list(get(raw, 'pledges')).slice(0, MAX_PLEDGES).map(normalizePledgeRecord).filter(Boolean);
   const judgesAbsent = new Map();
@@ -676,6 +698,8 @@ export function indexReplay(raw) {
     reveal,
     awards,
     botsReference,
+    // In seat order, and empty for a replay from before the scores.
+    scores: [...scoreMap.values()].sort((a, b) => a.seat - b.seat),
     highlights: [...highlightMap.values()],
     highlight: (id) => highlightMap.get(id) ?? null,
     verdicts,

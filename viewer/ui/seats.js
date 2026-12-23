@@ -5,7 +5,7 @@
 
 import { seatInfo } from '../lib/format.js';
 import { h, setText, toggle } from '../lib/dom.js';
-import { lensFor } from '../lib/lens.js';
+import { lensFor, wholeThought } from '../lib/lens.js';
 import { STR } from '../lib/strings.js';
 
 function line(doc, className, text) {
@@ -24,7 +24,7 @@ function buildHole(doc, card) {
     if (card.plan.persona) lines.push(line(doc, 'th-persona', STR.lens.persona(card.plan.persona)));
   }
   for (const thought of card.thoughts.filter((t) => t.phase === 'plan')) {
-    lines.push(line(doc, 'th-mono', `\u{1F4AD} ${STR.lens.phases.plan}：${thought.text}`));
+    lines.push(line(doc, 'th-mono', `\u{1F4AD} ${STR.lens.phases.plan}：${wholeThought(thought.text)}`));
   }
   const shown = lines.filter(Boolean);
   return h(doc, 'div', { class: 'thought hole' }, shown.length > 0 ? shown : h(doc, 'p', { class: 'th-line' }, STR.lens.noCard));

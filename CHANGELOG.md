@@ -11,6 +11,15 @@ All notable changes to this project are listed here. The format follows [Keep a 
 - **A second version of the seat prompts.** With `night.prompt_version: zh-v2` the opening plan splits the budget over the lots, and a plan that adds up to more than the budget goes back to the model once. The prompt also says that the night ranks by surplus plus mission bonus. `zh-v2-plan` and `zh-v2-score` change one half each. For a plan of this kind the replay page and the host's facts say how much the seat kept for the lot. The default stays `zh-v1`, and recorded nights replay unchanged.
 - **A shill threshold per tier.** `night.missions.shill_threshold` takes one ratio for all tiers or one for each.
 - **A tool to compare prompt versions.** `tools/exp_plan.py` writes the configurations of six groups, gives the deal seed of each deck and summarises the nights.
+- **A guess before every lot.** After the talk the panel asks who will win the lot. A click on a seat is a guess, without one the bidding starts after a few seconds, and the page counts the guesses that were right.
+- **Running totals and the ranking of the night.** With the hole-card lens on, the page lists how much each seat has gained so far. The ranking of the night stands under the last lot when it is over and at the top of the awards page, where it stays folded until the night has been watched.
+
+### Changed
+
+- With the hole-card lens on, what a player wrote to itself about a lot, and the prices of the seats in a Dutch auction, appear in the replay page once the hammer has fallen. The panel then shows the private thoughts one seat at a time, starting with the winner, or with the highest bidder that wrote any when the winner wrote none.
+- When an envelope opens, the panel shows the bid next to what that seat had said, and marks a bid that breaks a pledge the seat made on that lot. With the lens on it also says when the bid was all the money the seat had left, and after the hammer what the lot was worth to the winner, what it paid and whether it gained or lost, and how the mission of a shill or a collector went when the lot settled it.
+- When the host speaks of the excess return (超额收益) or the regret (后悔值) of a seat, a line under it says what the word means.
+- A private thought that the recording cut at 100 characters ends in an ellipsis. The link of a highlight about a failed mind reading lands on the hammer.
 
 ### Fixed
 

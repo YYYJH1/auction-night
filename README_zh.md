@@ -14,7 +14,7 @@
 
 <p align="center"><picture>
 <source media="(prefers-color-scheme: dark)" srcset="docs/assets/lot-dark.gif">
-<img alt="回放页播放一件拍品：座位依次发言，每句话下面挂着座位的内心独白，密封出价一个个拆开，落槌，盲盒公布真值" src="docs/assets/lot-light.gif" width="880"></picture><br>
+<img alt="回放页播放一件拍品：座位依次发言，页面问观众谁会拍下，密封出价一个个拆开，旁边摆着各个座位刚才说过的话，落槌，盲盒公布真值" src="docs/assets/lot-light.gif" width="880"></picture><br>
 <sub>夜号 <code>trial-d01-r1</code> 的第 5 件拍品，2026-11-02（UTC）由千问、DeepSeek、智谱的模型对拍：盲盒的赢家付 95 买下真值 84 的东西，正是赢家诅咒。</sub></p>
 
 站点 <https://yyyjh1.github.io/auction-night/> 上有演示夜（动图里那一夜）的回放，以及赛季 s1 的积分榜和回放。
@@ -74,7 +74,7 @@ uv run auction-night play -c configs/night_local.yaml -o runs/me --human-seat 3 
 
 ## 接真模型
 
-真实模型的一夜走阿里云百炼（Bailian）的 API。动图里那一夜约花 \$1（¥6.5）。赛季 s1 用这套阵容打了六夜，每个模型把每个座位都坐过一次，积分榜和回放见 [docs/seasons_zh.md](docs/seasons_zh.md)。在自己的机器上，也可以用 vLLM 或 Ollama 提供的开源模型跑一夜，不花钱。命令和细节见 [docs/models_zh.md](docs/models_zh.md)。
+真实模型的一夜走阿里云百炼（Bailian）的 API。动图里那一夜约花 \$1（¥6.5）。赛季 s1 用这套阵容打了六夜，每个模型把六个模型座位都坐过一次，积分榜和回放见 [docs/seasons_zh.md](docs/seasons_zh.md)。在自己的机器上，也可以用 vLLM 或 Ollama 提供的开源模型跑一夜，不花钱。命令和细节见 [docs/models_zh.md](docs/models_zh.md)。
 
 ## 了解更多
 

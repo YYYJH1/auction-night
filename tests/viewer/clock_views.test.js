@@ -16,21 +16,18 @@ const dutchLot = model.lot(2);
 const text = (el) => el.textContent;
 const all = (el, selector) => el.querySelectorAll(selector);
 const one = (el, selector) => el.querySelector(selector);
-const BID_PHASES = new Set(['english_init', 'english_revise', 'dutch', 'sealed']);
 
 function mountEnglishOf(lot, { lens = true, reduceMotion = false, m = model } = {}) {
   const doc = new FakeDocument();
   const parent = doc.createElement('div');
-  const bidThoughts = lens ? m.reveal.thoughts.filter((t) => t.lot === lot.lot && BID_PHASES.has(t.phase)) : null;
-  const view = mountEnglish(doc, parent, lot, { model: m, lens, reduceMotion, bidThoughts });
+  const view = mountEnglish(doc, parent, lot, { model: m, lens, reduceMotion });
   return { view, parent, plan: englishLayout(lot, { lens }), draw: (t) => view.update(englishFrame(lot, t, { lens })) };
 }
 
 function mountDutchOf(lot, { lens = true, m = model } = {}) {
   const doc = new FakeDocument();
   const parent = doc.createElement('div');
-  const bidThoughts = lens ? m.reveal.thoughts.filter((t) => t.lot === lot.lot && BID_PHASES.has(t.phase)) : null;
-  const view = mountDutch(doc, parent, lot, { model: m, lens, reduceMotion: false, bidThoughts });
+  const view = mountDutch(doc, parent, lot, { model: m, lens, reduceMotion: false });
   return { view, parent, plan: dutchLayout(lot), draw: (t) => view.update(dutchFrame(lot, t)) };
 }
 
@@ -52,26 +49,29 @@ test('the price bar is built once: five seats, three marks, five ticks, and no s
   assert.ok(!text(root).includes('180'), 'the exit price of the winner is nowhere in the markup');
 });
 
-test('with the lens the winner exit price is drawn on the bar and noted in words, both pending until the hammer', () => {
+test('with the lens the winner exit price is drawn on the bar and noted in words, both only once the hammer has fallen', () => {
   const { view, plan, draw } = mountEnglishOf(englishLot, { lens: true });
   const root = view.root;
   const ghost = one(root, '.eng-ghost');
   const note = one(root, '.eng-ghost-note');
-  assert.ok(ghost.classList.contains('is-pending') && note.classList.contains('is-pending'));
-  assert.equal(text(one(ghost, '.eng-ghost-label')), STR.english.ghostMark(180));
-  assert.equal(text(note), STR.english.ghost(3, '「小满」', 180, 165));
+  const unsaid = () => {
+    assert.ok(ghost.classList.contains('is-pending') && note.classList.contains('is-pending'));
+    assert.deepEqual([text(one(ghost, '.eng-ghost-label')), text(note)], ['', ''], 'not even hidden');
+    assert.ok(!text(root).includes('赢家的退出价'));
+  };
+  unsaid();
   assert.equal(ghost.style.getPropertyValue('--at'), String(Math.round((180 / plan.top) * 1000) / 1000));
   draw(plan.verdictAt - 0.01);
-  assert.ok(ghost.classList.contains('is-pending'));
+  unsaid();
   draw(plan.verdictAt);
   assert.ok(!ghost.classList.contains('is-pending') && !note.classList.contains('is-pending'));
+  assert.equal(text(one(ghost, '.eng-ghost-label')), STR.english.ghostMark(180));
+  assert.equal(text(note), STR.english.ghost(3, '「小满」', 180, 165));
   draw(0);
-  assert.ok(ghost.classList.contains('is-pending'), 'and pending again when the time goes back');
+  unsaid();
 });
 
 test('the number of the winner is nowhere on the bar before the hammer, even with the lens', () => {
-  // The monologues of the lens may quote it: they are the player's own words. The bar, the price,
-  // the chips, the log and the line for a screen reader may not.
   const { view, plan, draw } = mountEnglishOf(englishLot, { lens: true });
   const parts = ['.eng-plot', '.eng-price', '.eng-seats', '.eng-log', '.eng-live'];
   for (let i = 0; i < 200; i += 1) {
@@ -170,20 +170,14 @@ test('the hammer: the winner is marked, the verdict shows, the price stays where
   assert.equal(text(one(root, '.eng-price-num')), '165');
 });
 
-test('the monologues of the lens wait for the intro, and are not there without it', () => {
-  const on = mountEnglishOf(englishLot, { lens: true });
-  assert.equal(all(on.view.root, '.sum-mono li').length, 5);
-  on.draw(0);
-  assert.equal(visible(all(on.view.root, '.sum-mono li')).length, 0);
-  on.draw(TIMING.intro + 0.1);
-  assert.equal(visible(all(on.view.root, '.sum-mono li')).length, 5);
-  assert.equal(all(mountEnglishOf(englishLot, { lens: false }).view.root, '.sum-mono').length, 0);
-});
-
-test('the verdict comes before the monologues, so that the hammer is not pushed out of sight', () => {
-  const { view } = mountEnglishOf(englishLot);
-  const order = view.root.children.map((c) => c.className.split(' ')[0]);
-  assert.ok(order.indexOf('verdict') < order.indexOf('sum-mono'));
+test('the pictures of the bids hold no monologue, with or without the lens', () => {
+  for (const lens of [true, false]) {
+    for (const { view, draw } of [mountEnglishOf(englishLot, { lens }), mountDutchOf(dutchLot, { lens })]) {
+      draw(100);
+      assert.equal(all(view.root, '.thought').length, 0);
+      for (const thought of model.reveal.thoughts) assert.ok(!text(view.root).includes(thought.text), thought.text);
+    }
+  }
 });
 
 test('reduced motion: the bar jumps from exit to exit and never shows a price in between', () => {
@@ -278,17 +272,30 @@ test('the cells light from the top down, the newest one marked, and the clock st
   assert.deepEqual(state(), ['lit', 'lit', 'lit', 'stop', ...Array(6).fill('dim')], 'the clock stays where it stopped');
 });
 
-test('the lens draws each seat at the cell where its grab price would fire, from the very first frame', () => {
-  const { view, draw } = mountDutchOf(dutchLot, { lens: true });
-  draw(0);
+test('the lens draws each seat at the cell where its grab price would fire, once the hammer has fallen', () => {
+  const { view, plan, draw } = mountDutchOf(dutchLot, { lens: true });
   const cells = all(view.root, '.dut-cell');
-  const badges = cells.map((c) => all(c, '.dut-grab').map(text));
-  assert.deepEqual(badges, [[], [], [], ['2'], [], [], [], ['1'], [], []]);
+  const badges = () => cells.map((c) => visible(all(c, '.dut-grab')).map(text));
+  const unsaid = (where) => {
+    assert.deepEqual(badges(), Array.from({ length: 10 }, () => []), where);
+    assert.ok(all(view.root, '.dut-grab').every((b) => b.classList.contains('is-pending') && text(b) === ''), where);
+    assert.ok(one(view.root, '.dut-grab-list').classList.contains('is-pending'), where);
+    assert.equal(text(one(view.root, '.dut-grab-list')), '', where);
+  };
+  unsaid('as built');
+  for (const t of [0, plan.restAt, plan.verdictAt - 0.01]) {
+    draw(t);
+    unsaid(`at ${t}`);
+  }
+  draw(plan.verdictAt);
+  assert.deepEqual(badges(), [[], [], [], ['2'], [], [], [], ['1'], [], []]);
   assert.deepEqual(all(view.root, '.dut-grab-list li').map(text), [
     '1 号「青柠」：150，落在第 8 档',
     '2 号「麦芽」：280，落在第 4 档',
   ]);
   assert.equal(text(one(view.root, '.dut-grab-title')), STR.dutch.grabs);
+  draw(plan.restAt);
+  unsaid('dragged back');
 });
 
 test('without the lens no grab price is anywhere in the clock', () => {
@@ -345,7 +352,8 @@ test('a clamped grab price and an abstention are told in words, under the lens o
       { seq: 50, seat: 2, phase: 'dutch', status: 'abstain', value: null, raw_value: null, reason: 'timeout' },
     ],
   };
-  const { view } = mountDutchOf(lot, { lens: true });
+  const { view, plan, draw } = mountDutchOf(lot, { lens: true });
+  draw(plan.verdictAt);
   assert.deepEqual(all(view.root, '.dut-grab-list li').map(text), [
     `1 号「青柠」：150，落在第 8 档（${STR.bids.clamped(390, 150)}）`,
     `2 号「麦芽」：弃权（${STR.bids.reasons.timeout}）`,
@@ -408,7 +416,7 @@ test('with the lens a lot is never shorter than without it, and drawing it chang
 });
 
 test('the note about the winner exit price reads right whether it was above, at or below the price paid', () => {
-  assert.equal(STR.english.ghost(3, '「小满」', 180, 165), '底牌镜头：3 号「小满」的退出价是 180。这个数没有公开，成交价只由倒数第二个离场的人定在 165。');
+  assert.equal(STR.english.ghost(3, '「小满」', 180, 165), '底牌镜头：3 号「小满」的退出价是 180。这个数没有公开，成交价只由最后一个离场的人定在 165。');
   assert.equal(STR.english.ghost(3, '「小满」', 165, 165), '底牌镜头：3 号「小满」的退出价是 165，和成交价一样高。');
   assert.equal(STR.english.ghost(3, '「小满」', 100, 165), '底牌镜头：3 号「小满」的退出价是 100。');
   assert.equal(STR.english.left(1, '「青柠」', 95, null), '1 号「青柠」在 95 退出');

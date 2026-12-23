@@ -5,7 +5,7 @@ import { TIMING } from '../../viewer/anim/envelopes.js';
 import { lensFor } from '../../viewer/lib/lens.js';
 import { indexReplay } from '../../viewer/lib/replay.js';
 import { formatHash } from '../../viewer/lib/route.js';
-import { BEATS, buildScript } from '../../viewer/lib/script.js';
+import { buildScript } from '../../viewer/lib/script.js';
 import { STR } from '../../viewer/lib/strings.js';
 import { mountLotList } from '../../viewer/ui/lotlist.js';
 import { createStage } from '../../viewer/ui/stage.js';
@@ -38,7 +38,7 @@ test('the stage shows the lot card, the panel, the bids, the overlay, the seats,
   stage.render(2, true);
   assert.deepEqual(
     [...root.children].map((c) => c.className.split(' ')[0]),
-    ['lot-card', 'now', 'lens-note', 'bids', 'overlay', 'seats', 'chat-box', 'host'],
+    ['lot-top', 'now', 'lens-note', 'bids', 'overlay', 'seats', 'chat-box', 'host'],
   );
   const card = one(root, '.lot-card');
   for (const part of ['永远指向昨天的指南针', '机械', '档位 200', '密封二价', '第 2 / 4 件', '🧭']) assert.ok(text(card).includes(part), part);
@@ -142,12 +142,18 @@ test('lens on: a blind box shows the appraisal', () => {
   assert.ok(text(all(root, '.thought.hole')[2]).includes('鉴定价 204'));
 });
 
-test('lens on: monologues hang under the lines and the bids they belong to', () => {
+test('lens on: monologues hang under the lines they belong to, those of the bids too, once the hammer has fallen', () => {
   const { root, stage } = build(sealed);
   stage.render(1, true);
-  assert.equal(all(root, '.bubble .thought.mono').length, 4, 'four players spoke with a monologue');
+  const bidding = () => all(root, '.bubble .thought.mono').filter((el) => text(el).startsWith('\u{1F4AD}（'));
+  assert.equal(all(root, '.bubble .thought.mono').length, 7, 'four spoke with a monologue, three bid with one; the abstaining seat has none');
   assert.equal(all(root, '.bubble .thought.guess').length, 4, 'and four mind-reading guesses');
-  assert.equal(all(root, '.env .thought.mono').length, 3, 'three bids with a monologue; the abstaining seat has none');
+  assert.equal(all(root, '.env .thought').length, 0, 'nothing hangs under the envelopes');
+  assert.ok(all(root, '.bubble .thought').every((el) => text(el) === '' && el.classList.contains('is-pending')), 'not before the hammer');
+  lotEnd(stage, 1);
+  assert.equal(bidding().length, 3);
+  assert.ok(bidding().every((el) => text(el).startsWith(`\u{1F4AD}（${STR.lens.phases.sealed}）`)));
+  assert.ok(all(root, '.bubble .thought').every((el) => text(el) !== '' && !el.classList.contains('is-pending')));
   assert.ok(text(all(root, '.bubble .thought.guess')[0]).includes('读心：猜 2 号「阿铁」还剩 180，实际 260'));
 });
 
@@ -202,7 +208,7 @@ test('at the start of a lot no line is shown and every envelope is closed and em
   assert.ok(all(root, '.bubble').every((b) => b.classList.contains('is-pending')));
   assert.ok(all(root, '.env').every((e) => e.classList.contains('is-sealed')));
   assert.ok(all(root, '.env-bid').every((e) => text(e) === ''), 'closed envelopes hold no number');
-  assert.ok(all(root, '.env .thought').every((e) => e.classList.contains('is-pending')), 'nor a monologue');
+  assert.ok(all(root, '.thought.mono').every((e) => text(e) === ''), 'nor a monologue');
   assert.equal(all(root, '.verdict-body').length, 0);
 });
 
@@ -221,9 +227,7 @@ test('lines appear as the script reaches them, and the speaker is marked', () =>
     assert.equal(all(root, '.seat.is-speaking').length, 1);
     assert.equal(text(one(card, '.seat-state')), STR.stage.spoke);
     const mono = one(visible.at(-1), '.thought.mono');
-    if (mono) assert.ok(mono.classList.contains('is-pending'), 'the monologue follows a moment later');
-    stage.update((beat.thoughtAt ?? beat.start + BEATS.thoughtDelay) + 0.01);
-    if (mono) assert.ok(!mono.classList.contains('is-pending'));
+    if (mono) assert.ok(mono.classList.contains('is-pending') && text(mono) === '', 'the monologue waits for the hammer');
   });
 });
 
@@ -297,12 +301,11 @@ test('the blind box opens only after the hammer', () => {
   const { root, stage } = build(sealed);
   stage.render(4, true);
   const script = stage.scriptOf(4);
-  const { verdictAt, revealAt } = { verdictAt: script.bidStart + TIMING.intro + 6 * (TIMING.open + TIMING.gap), revealAt: script.bidStart + TIMING.intro + 6 * (TIMING.open + TIMING.gap) + TIMING.verdict };
-  stage.update(verdictAt + 0.1);
+  stage.update(script.hammerAt + 0.1);
   assert.equal(all(root, '.reveal').length, 0, 'neither under the bids nor in the panel');
   assert.equal(all(root, '.bids .verdict-main').length, 1);
   assert.equal(all(root, '.now .verdict-main').length, 1);
-  stage.update(revealAt + 0.1);
+  stage.update(script.resumeAt + 0.1);
   assert.equal(all(root, '.bids .reveal').length, 1);
   assert.equal(all(root, '.now .reveal').length, 1);
   assert.equal(text(one(root, '.bids .reveal-main')), '📦 开箱：真值是 176');
@@ -355,7 +358,8 @@ test('the English lot is a price bar: the log lists who left, and who did not ta
     '5 号「经济学家」在 165 退出，场上还剩 1 人',
   ]);
   assert.equal(text(one(root, '.verdict-main')), '🔨 3 号「小满」拍得，成交价 165');
-  assert.equal(all(root, '.sum-mono li').length, 5, 'five bid-phase monologues in the lens');
+  const bidding = all(root, '.bubble .thought.mono').filter((el) => text(el).startsWith('\u{1F4AD}（'));
+  assert.equal(bidding.length, 5, 'five bid-phase monologues in the lens, in the public channel');
 });
 
 test('the Dutch lot is a clock of ten cells that stops where the lot was bought, and marks the seat that sat out', () => {
@@ -378,7 +382,6 @@ test('a lot nobody could see through the lens: English with the lens off has no 
   const { root, stage } = build(clocks);
   stage.render(1, false);
   lotEnd(stage, 1);
-  assert.equal(all(root, '.sum-mono').length, 0);
   assert.equal(all(root, '.thought').length, 0);
 });
 
@@ -461,6 +464,9 @@ for (const [name, payload] of Object.entries(PAYLOADS)) {
             stage.update(t);
             assertInert(root, `${name}/${night}/lot ${lotNo}/lens ${lens}/t ${t.toFixed(1)}`);
           }
+          // The pieces that carry code names beside the lot and after it were among what was checked.
+          assert.equal(all(root, '.standing').length, lens ? model.seats.length : 0);
+          assert.equal(all(root, '.rank-row').length, lotNo === model.lotNos.at(-1) ? model.scores.length : 0);
         }
       }
     }

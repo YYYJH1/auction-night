@@ -148,7 +148,7 @@ test('the card asks who takes the box and for how much, from what was said aloud
   const ask = one(root, '.now-ask');
   assert.ok(!pending(ask));
   assert.equal(one(root, '.now').getAttribute('data-phase'), 'ask');
-  for (const part of ['.now-talk', '.now-bid', '.now-hammer']) assert.ok(pending(one(root, part)), part);
+  for (const part of ['.now-head', '.now-lines', '.now-mine', '.now-bet', '.now-hammer']) assert.ok(pending(one(root, part)), part);
   assert.deepEqual([text(one(ask, '.now-title')), text(one(ask, '.now-sub'))], [STR.guess.title, STR.guess.rule]);
   assert.deepEqual(all(ask, '.now-q').map((el) => [el.getAttribute('id'), text(el)]), [['guess-who', STR.guess.who], ['guess-price', STR.guess.price]]);
   assert.deepEqual([one(ask, '.pick-list').getAttribute('role'), one(ask, '.pick-list').getAttribute('aria-labelledby')], ['group', 'guess-who']);
@@ -213,8 +213,11 @@ test('while the question is open the button of the last line leads to it', () =>
   stage.update(talks[0].start, { guess: { lot: 4, status: 'open', seat: null, band: null } });
   assert.equal(text(one(root, '.now-next')), `${STR.now.next} ›`);
   stage.render(1, true);
-  stage.update(stage.scriptOf(1).beats.filter((beat) => beat.kind === 'talk').at(-1).start + 0.01);
-  assert.equal(text(one(root, '.now-next')), `${STR.now.toBids} ›`, 'another lot');
+  const lastOfOne = stage.scriptOf(1).beats.filter((beat) => beat.kind === 'talk').at(-1).start + 0.01;
+  stage.update(lastOfOne);
+  assert.equal(text(one(root, '.now-next')), `${STR.guess.toGuess} ›`, 'another lot: the audience is asked before its bids');
+  stage.update(lastOfOne, { shown: { 1: 'bids' } });
+  assert.equal(text(one(root, '.now-next')), `${STR.now.toBids} ›`, 'not once its bids have been seen');
 });
 
 test('before the hammer the answer stands with the bids, and only after it whether it was right', () => {
@@ -226,12 +229,12 @@ test('before the hammer the answer stands with the bids, and only after it wheth
   assert.equal(text(one(root, '.now-mine')), STR.guess.mine([STR.guess.mineSeat(4, name(4)), STR.guess.minePrice('160–199')]));
   assert.equal(all(root, '.now-result li').length, 0);
   assert.ok(pending(one(root, '.now-result')));
-  assert.equal(one(root, '.now').getAttribute('data-guessed'), '2');
   for (const t of [script.stopAt, script.resumeAt, script.duration, script.stopAt]) {
     stage.update(t, { guess });
     assert.deepEqual(all(root, '.now-result li').map((li) => [li.className, text(li)]), [
       ['is-miss', `${STR.guess.miss} ${STR.guess.seatResult(4, name(4))}`],
       ['is-hit', `${STR.guess.hit} ${STR.guess.priceResult('160–199')}`],
+      ['now-tally', STR.bet.tally(0, 1)],
     ], `${t}`);
     assert.equal(text(one(root, '.now-result li strong')), STR.guess.miss);
   }
@@ -240,8 +243,10 @@ test('before the hammer the answer stands with the bids, and only after it wheth
 
   const seatOnly = { lot: 4, status: 'answered', seat: 3, band: null };
   stage.update(script.stopAt, { guess: seatOnly });
-  assert.deepEqual(all(root, '.now-result li').map((li) => [li.className, text(li)]), [['is-hit', `${STR.guess.hit} ${STR.guess.seatResult(3, name(3))}`]]);
-  assert.equal(one(root, '.now').getAttribute('data-guessed'), '1');
+  assert.deepEqual(all(root, '.now-result li').map((li) => [li.className, text(li)]), [
+    ['is-hit', `${STR.guess.hit} ${STR.guess.seatResult(3, name(3))}`],
+    ['now-tally', STR.bet.tally(1, 1)],
+  ]);
   stage.update(script.bidStart + 2, { guess: seatOnly });
   assert.equal(text(one(root, '.now-mine')), STR.guess.mine([STR.guess.mineSeat(3, name(3))]));
   for (const none of [{ ...guess, status: 'skipped' }, { ...guess, status: 'open' }, { ...guess, lot: 3 }, null]) {
@@ -249,7 +254,7 @@ test('before the hammer the answer stands with the bids, and only after it wheth
     assert.ok(pending(one(root, '.now-mine')));
     stage.update(script.stopAt, { guess: none });
     assert.equal(all(root, '.now-result li').length, 0);
-    assert.equal(one(root, '.now').getAttribute('data-guessed'), null);
+    assert.ok(pending(one(root, '.now-result')));
   }
 });
 
@@ -388,8 +393,11 @@ async function runs(source, lotNo, seeds, options = {}) {
         actions[taken]();
         // The three-minute version closes it on reaching the lot; the unfolded pages by being shown.
         if (!page.el('recap-bar').hidden && page.currentLot() === String(lotNo)) closed = true;
-        const fold = !page.el('page').hidden && /\/(?:highlights|review)$/.test(page.hash);
+        // The awards count too: unfolded, they stand under the ranking of the night.
+        const fold = !page.el('page').hidden && /\/(?:highlights|review|awards)$/.test(page.hash);
         if (fold && one(page.el('page'), 'button.gate-open') === null) closed = true;
+        // So does the ranking under the last lot, which has the earnings of every lot in it.
+        if (lots() && q(page, '.ranking') !== null) closed = true;
         const count = q(page, '.lot-count');
         if (closed || count === null || text(count) !== STR.stage.lotOf(lotNo, model.night.n_lots)) continue;
         const where = `seed ${seed}, step ${step} (${taken})`;
@@ -455,6 +463,7 @@ test('the night stops on the question before the bids, takes the answer, and say
     const judged = [
       ['is-miss', `${STR.guess.miss} ${STR.guess.seatResult(4, name(4))}`],
       ['is-hit', `${STR.guess.hit} ${STR.guess.priceResult('160–199')}`],
+      ['now-tally', STR.bet.tally(0, 1)],
     ];
     assert.deepEqual(results(page), judged);
     tap(q(page, '.now-go'));
@@ -610,6 +619,24 @@ test('a page unfolded by a night watched to its end closes the question when it 
     assert.equal(lensOn(page), true, 'the version played it');
   }));
 
+test('the ranking under the last lot closes the question of an earlier lot; the hammer alone does not', () =>
+  withPage(loaded(demoText), async (page) => {
+    const last = demo.lotNos.at(-1);
+    const night = demo.night.id;
+    assert.ok(guessLotOf(demo) < last);
+    page.navigate(formatHash(night, last));
+    toStop(page);
+    assert.deepEqual([hold(page), qa(page, '.ranking').length], ['hammer', 0]);
+    toCard(page, night, 10);
+    assert.deepEqual([hold(page), lensOn(page)], ['guess', false], 'held at the hammer the night is not over');
+    page.navigate(formatHash(night, last));
+    drag(page, 1000);
+    page.run(0.1); // the clock finds the lot over
+    assert.equal(qa(page, '.ranking').length, 1);
+    toCard(page, night, 10);
+    assert.deepEqual([hold(page), lensOn(page)], [null, true], 'the ranking has the earnings of lot 10 in it');
+  }));
+
 test('opening the file again asks again', () =>
   withPage(loaded(sealedText), async (page) => {
     toCard(page);
@@ -634,7 +661,7 @@ test('with reduced motion the question shows first, and the answer then shows th
     assert.deepEqual([hold(page), page.pendingFrames, lensOn(page)], [null, 0, true]);
     assert.equal(page.text('time'), `${clock(script.duration)} / ${clock(script.duration)}`);
     assert.ok(q(page, '.now .reveal'));
-    assert.deepEqual(results(page).map(([klass]) => klass), ['is-hit']);
+    assert.deepEqual(results(page).map(([klass]) => klass), ['is-hit', 'now-tally']);
   }));
 
 test('the stop on the question brings the panel into view, once', () =>

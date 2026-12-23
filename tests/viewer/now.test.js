@@ -1,20 +1,21 @@
 // The panel under the lot card that says what is going on now (ui/now.js), as the stage builds
 // and updates it: what each phase of a lot shows, that one line shows at a time, what its
-// buttons send, that nothing on it says how a lot ends before the hammer has fallen, and what
-// the three-minute version leaves out.
+// buttons send, what stands beside a bid, that nothing on it says how a lot ends before the
+// hammer has fallen, and what the three-minute version leaves out.
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { TIMING } from '../../viewer/anim/envelopes.js';
+import { envelopeOrder } from '../../viewer/anim/envelopes.js';
+import { cardsLine, lensFor } from '../../viewer/lib/lens.js';
 import { STR } from '../../viewer/lib/strings.js';
 import { createStage } from '../../viewer/ui/stage.js';
 import { FakeDocument } from './fake_dom.js';
-import { CLOCKS, indexModel, MOCK, modelOf, REPO, SEALED, VIEWER } from './helpers.js';
+import { CLOCKS, fixture, indexModel, loadNight, MOCK, modelOf, SEALED, VIEWER } from './helpers.js';
 
 const sealed = modelOf(SEALED);
-const demo = indexModel(JSON.parse(readFileSync(`${REPO}docs/demo/trial-d01-r1.json`, 'utf8')));
+const demo = indexModel(loadNight('docs/demo/trial-d01-r1.json'));
 
 function build(model = sealed, options = {}) {
   const sent = [];
@@ -30,7 +31,13 @@ const text = (el) => el.textContent;
 const panel = (root) => one(root, '.now');
 const pending = (el) => el.classList.contains('is-pending');
 /** The parts of the panel that take part in the layout. */
-const parts = (root) => panel(root).children.filter((el) => !pending(el)).map((el) => el.className.split(' ')[1]);
+const parts = (root) => panel(root).children.filter((el) => !pending(el)).map((el) => el.className.split(' ')[0]);
+/** The parts of the head that are on it, its right side taken apart. */
+const headParts = (root) =>
+  one(root, '.now-head')
+    .children.flatMap((el) => (el.classList.contains('now-side') ? el.children : [el]))
+    .filter((el) => !pending(el))
+    .map((el) => el.className.split(' ').findLast((name) => name.startsWith('now-')));
 const talkBeats = (script) => script.beats.filter((beat) => beat.kind === 'talk');
 
 /** Times that cover a lot, closely spaced. */
@@ -39,7 +46,7 @@ function* times(script, step = 0.1) {
   yield script.duration;
 }
 
-test('the panel shows the part of the lot that is going on: card, talk, bids, hammer', () => {
+test('the panel shows the part of the lot that is going on: card, talk, asking, bids, hammer', () => {
   const { root, stage } = build();
   stage.render(1, true);
   const script = stage.scriptOf(1);
@@ -48,50 +55,71 @@ test('the panel shows the part of the lot that is going on: card, talk, bids, ha
     return [panel(root).getAttribute('data-phase'), parts(root), panel(root).getAttribute('data-hold')];
   };
   assert.equal(panel(root).getAttribute('aria-label'), STR.now.label);
-  assert.deepEqual(at(0), ['card', ['now-talk'], null], 'the first line is there, and the style sheet keeps it unseen');
-  assert.deepEqual(at(talkBeats(script)[0].start), ['talk', ['now-talk'], null]);
-  assert.deepEqual(at(script.bidStart + 1), ['bid', ['now-bid'], null]);
-  assert.equal(text(one(root, '.now-doing')), text(one(root, '.bids .env-caption')), 'the sentence of the animation');
-  assert.ok(text(one(root, '.now-doing')).length > 0);
-  assert.deepEqual(at(script.stopAt, { hold: 'hammer' }), ['hammer', ['now-hammer'], 'hammer']);
+  assert.deepEqual(at(0), ['card', ['now-head', 'now-lines'], null], 'the lines are there, and none of them shows yet');
+  assert.deepEqual(at(talkBeats(script)[0].start), ['talk', ['now-head', 'now-lines'], null]);
+  assert.deepEqual(at(script.askAt), ['bet', ['now-head', 'now-bet'], null]);
+  assert.deepEqual(at(script.bidStart + 1), ['bid', ['now-head', 'now-lines'], null]);
+  assert.equal(text(one(root, '.now-lead')), text(one(root, '.bids .env-caption')), 'the sentence of the animation');
+  assert.ok(text(one(root, '.now-lead')).length > 0);
+  assert.deepEqual(at(script.stopAt, { hold: 'hammer' }), ['hammer', ['now-head', 'now-hammer'], 'hammer']);
+  assert.equal(text(one(root, '.now-lead')), STR.now.hammer);
   assert.equal(text(one(root, '.now-verdict .verdict-main')), text(one(root, '.bids .verdict-main')));
   assert.equal(at(script.stopAt)[2], null, 'no attribute without a hold');
 });
 
-test('on the lot card a sentence stands where the speaker will be, and everything else keeps its place unseen', () => {
+test('the head of each phase holds what that phase needs, the main button last on the right', () => {
+  const { root, stage } = build();
+  stage.render(1, true);
+  const script = stage.scriptOf(1);
+  const at = (t, options) => {
+    stage.update(t, options);
+    return headParts(root);
+  };
+  assert.deepEqual(at(0), ['now-lead']);
+  assert.deepEqual(at(talkBeats(script)[0].start), ['now-who', 'now-cards', 'now-count', 'now-next']);
+  assert.deepEqual(at(script.askAt), ['now-lead', 'now-next']);
+  assert.deepEqual(at(script.askAt, { bets: { 2: 3 }, shown: { 2: 'hammer' } }), ['now-lead', 'now-count', 'now-next'], 'once a pick counts');
+  assert.equal(text(one(root, '.now-count')), STR.bet.tally(sealed.lot(2).hammer.winner === 3 ? 1 : 0, 1));
+  assert.deepEqual(at(script.bidStart + 1), ['now-lead'], 'before the first envelope');
+  const opening = script.bidStart + 1.2 + 0.01;
+  assert.deepEqual(at(opening), ['now-who', 'now-num', 'now-cards', 'now-count']);
+  assert.deepEqual(at(script.stopAt), ['now-lead'], 'without the hold the hammer needs no button');
+  assert.deepEqual(at(script.stopAt, { hold: 'hammer' }), ['now-lead', 'now-go']);
+  stage.render(1, false);
+  stage.update(talkBeats(stage.scriptOf(1, false))[0].start);
+  assert.deepEqual(headParts(root), ['now-who', 'now-count', 'now-next'], 'without the lens nothing of the hole cards');
+});
+
+test('on the lot card a sentence stands where the speaker will be, and the lines keep their place unseen', () => {
   const { root, stage } = build();
   stage.render(1, true);
   const script = stage.scriptOf(1);
   stage.update(0);
-  const soon = one(root, '.now-head .now-soon');
-  assert.equal(soon.localName, 'p');
-  assert.equal(text(soon), STR.now.soon);
+  const lead = one(root, '.now-head .now-lead');
+  assert.equal(lead.localName, 'p');
+  assert.equal(text(lead), STR.now.soon);
   assert.equal(panel(root).getAttribute('data-phase'), 'card');
-  assert.ok(!pending(soon) && !pending(one(root, '.now-talk')));
-  // They are all built, so that they take their places: the style sheet keeps them unseen.
-  for (const selector of ['.now-who', '.now-count', '.now-next', '.now-lines']) assert.equal(all(root, selector).length, 1, selector);
-  for (const t of [talkBeats(script)[0].start, script.bidStart + 1, script.stopAt]) {
+  assert.equal(all(root, '.now-item').length, sealed.lot(1).talk.length);
+  assert.equal(all(root, '.now-item.is-current').length, 0, 'they are all there, so that they take their places');
+  for (const t of [talkBeats(script)[0].start, script.bidStart + 2, script.stopAt]) {
     stage.update(t);
-    assert.ok(pending(soon), `${t}`);
+    assert.notEqual(text(lead), STR.now.soon, `${t}`);
   }
   stage.update(0);
-  assert.ok(!pending(soon), 'back at the start');
+  assert.equal(text(lead), STR.now.soon, 'back at the start');
 
   const css = readFileSync(`${VIEWER}style.css`, 'utf8');
-  assert.match(css, /\.now\[data-phase='card'\] \.now-who,\s*\.now\[data-phase='card'\] \.now-count,\s*\.now\[data-phase='card'\] \.now-next,\s*\.now\[data-phase='card'\] \.now-lines\s*\{\s*visibility:\s*hidden;/);
-  const size = (selector) => new RegExp(`\\n${selector} \\{[^}]*font-size: (\\d+)px`).exec(css)?.[1];
-  assert.deepEqual([size('\\.now-soon'), size('\\.now-name')], ['17', '17']);
-  assert.match(css, /\n\.now-soon \{[^}]*position: absolute;/, 'it takes no room of its own');
+  assert.match(css, /\n\.now-item:not\(\.is-current\) \{\s*visibility:\s*hidden;/);
 
   const lot = sealed.lot(1);
   const quiet = { ...sealed, lot: (n) => (n === 1 ? { ...lot, talk: [], talk_order: [] } : sealed.lot(n)) };
   const silent = build(quiet);
   silent.stage.render(1, true);
   silent.stage.update(0);
-  assert.equal(all(silent.root, '.now-soon').length, 0, 'a lot nobody spoke in has nothing to announce');
+  assert.notEqual(text(one(silent.root, '.now-lead')), STR.now.soon, 'a lot nobody spoke in has nothing to announce');
 });
 
-test('one line is current at a time, with its speaker, its place and the way to the next one', () => {
+test('one line is current at a time, with its speaker, its cards, its place and the way on', () => {
   const { root, stage } = build();
   stage.render(1, true);
   const script = stage.scriptOf(1);
@@ -105,24 +133,16 @@ test('one line is current at a time, with its speaker, its place and the way to 
     assert.ok(who.classList.contains(`seat-c${beat.seat}`));
     assert.equal(text(one(who, '.seat-no')), String(beat.seat));
     assert.equal(text(one(who, '.now-name')), sealed.codename(beat.seat));
+    assert.equal(text(one(root, '.now-cards')), cardsLine(lensFor(sealed, beat.seat, 1)));
     assert.equal(text(one(root, '.now-count')), STR.now.count(i + 1, talks.length));
-    assert.equal(text(one(root, '.now-next')), `${i + 1 < talks.length ? STR.now.next : STR.now.toBids} ›`);
+    assert.equal(text(one(root, '.now-next')), `${i + 1 < talks.length ? STR.now.next : STR.guess.toGuess} ›`, 'the last one leads to the asking');
+    stage.update(beat.start + 0.01, { shown: { 1: 'bids' } });
+    assert.equal(text(one(root, '.now-next')), `${i + 1 < talks.length ? STR.now.next : STR.now.toBids} ›`, 'a lot that was shown goes to the bids');
   });
   for (const t of times(script)) {
     stage.update(t);
     assert.ok(all(root, '.now-item.is-current').length <= 1, `${t}`);
   }
-});
-
-test('the thought under a line is held back until the line is read, and keeps its place', () => {
-  const { root, stage } = build();
-  stage.render(1, true);
-  const [beat] = talkBeats(stage.scriptOf(1)).filter((b) => b.thoughtAt !== null);
-  const thoughts = () => all(one(root, '.now-item.is-current'), '.thought');
-  stage.update(beat.thoughtAt - 0.01);
-  assert.ok(thoughts().length > 0 && thoughts().every((el) => el.classList.contains('is-held') && !pending(el)));
-  stage.update(beat.thoughtAt + 0.01);
-  assert.ok(thoughts().every((el) => !el.classList.contains('is-held')));
 });
 
 test('the buttons send the action of the next line and of play; a page that listens to neither is fine', () => {
@@ -131,7 +151,7 @@ test('the buttons send the action of the next line and of play; a page that list
     stage.render(lotNo, true);
     one(root, '.now-next').dispatch('click');
     one(root, '.now-go').dispatch('click');
-    assert.equal(text(one(root, '.now-go')), label, `lot ${lotNo}`);
+    assert.equal(text(one(root, '.now-go')), `${label} ›`, `lot ${lotNo}`);
   }
   assert.deepEqual(sent, [{ type: 'line' }, { type: 'play' }, { type: 'line' }, { type: 'play' }]);
   const quiet = build(sealed, { act: undefined });
@@ -146,10 +166,10 @@ test('the button to go on is there only while the page holds at the hammer', () 
   const script = stage.scriptOf(1);
   for (const t of times(script, 0.5)) {
     stage.update(t);
-    assert.ok(pending(one(root, '.now-actions')), `${t}`);
+    assert.ok(pending(one(root, '.now-go')), `${t}`);
   }
   stage.update(script.stopAt, { hold: 'hammer' });
-  assert.ok(!pending(one(root, '.now-actions')));
+  assert.ok(!pending(one(root, '.now-go')));
 });
 
 test('before the hammer the panel holds no verdict, no box and no word of the host', () => {
@@ -159,14 +179,14 @@ test('before the hammer the panel holds no verdict, no box and no word of the ho
     for (const lotNo of model.lotNos) {
       stage.render(lotNo, true);
       const script = stage.scriptOf(lotNo);
-      const [verdict, doing, host] = ['.now-verdict', '.now-doing', '.now-host .host-line'].map((selector) => one(root, selector));
+      const [verdict, lead, host] = ['.now-verdict', '.now-lead', '.now-host .host-line'].map((selector) => one(root, selector));
       const before = [...times(script, 0.5)].filter((t) => t < script.hammerAt);
       for (const t of [...before, script.hammerAt - 0.001]) {
         stage.update(t);
         const where = `${name} lot ${lotNo} at ${t}`;
         assert.equal(verdict.children.length, 0, where);
         if (host !== null) assert.equal(text(host), '', where);
-        assert.ok(!/拍得|流拍|开箱/.test(text(doing)), `${where}: ${text(doing)}`);
+        assert.ok(!/拍得|流拍|开箱/.test(text(lead)), `${where}: ${text(lead)}`);
       }
     }
   }
@@ -183,7 +203,8 @@ test('the panel does not name the buyer of a Dutch clock before the hammer does'
     if (t < script.bidStart || t >= script.hammerAt) continue;
     stage.update(t);
     const theirs = text(one(root, '.bids .env-caption'));
-    const ours = text(one(root, '.now-doing'));
+    const ours = text(one(root, '.now-lead'));
+    assert.ok(pending(one(root, '.now-who')), 'no seat is put up on a Dutch clock');
     if (!all(root, '.bids .dut-cell.is-stop').length) assert.equal(ours, theirs, `${t}`);
     else {
       rested += 1;
@@ -192,61 +213,96 @@ test('the panel does not name the buyer of a Dutch clock before the hammer does'
     }
   }
   assert.ok(rested > 0, 'the clock does rest before the hammer');
-  stage.update(script.hammerAt + 0.02);
-  assert.equal(text(one(root, '.now-doing')), text(one(root, '.bids .env-caption')));
 });
 
-test('between two envelopes the sentence of the last one stays, forwards and back, until the hammer falls', () => {
+test('between two envelopes the seat opened last stays with its bid, forwards and back, until the hammer falls', () => {
   let gaps = 0;
   for (const model of [sealed, demo]) {
     const { root, stage } = build(model);
     for (const lot of model.lots.filter((l) => l.format !== 'english' && l.format !== 'dutch')) {
       stage.render(lot.lot, true);
       const script = stage.scriptOf(lot.lot);
-      const from = script.bidStart + TIMING.intro;
+      const rows = envelopeOrder(lot);
       const moments = [];
-      for (let t = from; t < script.hammerAt; t += 0.05) moments.push(t);
+      for (let t = script.bidStart + 1.2 + 0.001; t < script.hammerAt; t += 0.05) moments.push(t);
       // Looked up once: thousands of searches of the whole tree would take seconds.
-      const caption = one(root, '.bids .env-caption');
-      const doing = one(root, '.now-doing');
       const envelopes = all(root, '.bids .env');
+      const [who, num, count] = ['.now-who', '.now-num', '.now-count'].map((selector) => one(root, selector));
       for (const t of [...moments, ...moments.toReversed()]) {
         stage.update(t);
         const where = `${model.night.id} lot ${lot.lot} at ${t}`;
-        const sentence = text(caption);
-        assert.notEqual(sentence, '', where);
-        assert.equal(text(doing), sentence, where);
-        const has = (name) => envelopes.some((el) => el.classList.contains(name));
-        if (!has('is-opening') && has('is-open')) gaps += 1;
+        const opened = envelopes.filter((el) => !el.classList.contains('is-sealed')).length;
+        const row = rows[opened - 1];
+        assert.equal(text(one(who, '.seat-no')), String(row.seat), where);
+        assert.ok(row.status === 'ok' ? text(num) === STR.now.bid(row.bid) : text(num) !== '', `${where}: ${text(num)}`);
+        assert.equal(text(count), STR.now.sealed(rows.length - opened), where);
+        if (!envelopes.some((el) => el.classList.contains('is-opening'))) gaps += 1;
       }
-      assert.ok(one(root, '.bids .env-caption') === caption && one(root, '.now-doing') === doing, 'the same nodes throughout');
-      assert.ok(all(root, '.bids .env').every((el, i) => el === envelopes[i]), 'and the same envelopes');
+      assert.ok(one(root, '.now-who') === who && one(root, '.now-num') === num, 'the same nodes throughout');
     }
   }
   assert.ok(gaps > 0, 'the pauses between the envelopes were looked at');
 });
 
-test('an English lot has a sentence from its start to the hammer: the opening price stays until a seat leaves', () => {
+test('an English lot shows the opening price until a seat leaves, then the seat that left last', () => {
   let opening = 0;
+  let exits = 0;
   for (const model of [modelOf(CLOCKS), demo]) {
     const { root, stage } = build(model);
     for (const lot of model.lots.filter((l) => l.format === 'english')) {
       stage.render(lot.lot, true);
       const script = stage.scriptOf(lot.lot);
-      const doing = one(root, '.now-doing');
+      const lead = one(root, '.now-lead');
       const log = all(root, '.eng-log-row');
       for (let t = script.bidStart; t < script.hammerAt; t += 0.05) {
         stage.update(t);
         const where = `${model.night.id} lot ${lot.lot} at ${t}`;
-        assert.notEqual(text(doing), STR.now.bidding, where);
-        if (/开始上涨/.test(text(doing))) {
-          opening += 1;
-          assert.ok(!log.some((row) => !pending(row) && /退出/.test(text(row))), `${where}: a seat has left`);
+        const left = log.filter((row) => !pending(row) && /退出/.test(text(row)));
+        if (pending(one(root, '.now-who'))) {
+          assert.notEqual(text(lead), STR.now.bidding, where);
+          assert.equal(left.length, 0, `${where}: a seat has left`);
+          if (/开始上涨/.test(text(lead))) opening += 1;
+        } else {
+          exits += 1;
+          const seat = Number(text(one(root, '.now-who .seat-no')));
+          assert.match(text(left.at(-1)), new RegExp(`^${seat} 号`), where);
+          assert.match(text(one(root, '.now-num')), /退出$/, where);
+          assert.ok(pending(lead), where);
         }
       }
     }
   }
-  assert.ok(opening > 0);
+  assert.ok(opening > 0 && exits > 0);
+});
+
+test('a bid the budget held down, and no bid at all, are told under the lens only', () => {
+  const raw = fixture(SEALED);
+  const lot1 = raw.timeline[0];
+  const bids = lot1.actions.filter((a) => a.phase === 'sealed');
+  const [clamped, silent, aborted] = bids;
+  Object.assign(clamped, { status: 'clamped', raw_value: 999 });
+  Object.assign(silent, { status: 'abstain', reason: 'timeout', value: null });
+  Object.assign(aborted, { status: 'abstain', reason: 'budget_aborted', value: null });
+  lot1.hammer.bids[silent.seat] = 0;
+  lot1.hammer.bids[aborted.seat] = 0;
+  const model = indexModel(raw);
+  const shown = (lens) => {
+    const { root, stage } = build(model);
+    stage.render(1, lens);
+    const script = stage.scriptOf(1, lens);
+    const found = new Map();
+    for (let t = script.bidStart; t < script.hammerAt; t += 0.05) {
+      stage.update(t);
+      if (!pending(one(root, '.now-who'))) found.set(Number(text(one(root, '.now-who .seat-no'))), text(one(root, '.now-num')));
+    }
+    return found;
+  };
+  const lit = shown(true);
+  assert.equal(lit.get(clamped.seat), STR.bids.clamped(999, lot1.hammer.bids[clamped.seat]));
+  assert.equal(lit.get(silent.seat), STR.now.why(STR.bids.abstain, STR.bids.reasons.timeout));
+  assert.equal(lit.get(aborted.seat), STR.now.why(STR.bids.muted, STR.bids.reasons.budget_aborted));
+  const dark = shown(false);
+  for (const seat of [clamped.seat, silent.seat, aborted.seat]) assert.equal(dark.get(seat), STR.now.bid(lot1.hammer.bids[seat]));
 });
 
 test('the host comes after the hammer and stays to the end; a blind box opens on the panel too', () => {
@@ -267,45 +323,118 @@ test('the host comes after the hammer and stays to the end; a blind box opens on
   assert.equal(panel(root).getAttribute('data-phase'), 'hammer');
 });
 
-test('without the lens the panel has no thought and no host', () => {
+test('a line of the host that uses a word for a figure is followed by what the word means', () => {
+  const [excess, regret] = STR.stage.hostTerms.map(({ means }) => means);
+  for (const [host, means] of [
+    ['多花20块拿下甜品，超额收益-40', [excess]],
+    ['超额收益-14、后悔值40', [excess, regret]],
+    ['后悔值 9', [regret]],
+    ['这一锤落得干脆。', []],
+  ]) {
+    const raw = fixture(SEALED);
+    raw.timeline.find((lot) => lot.lot === 1).host = host;
+    const { root, stage } = build(indexModel(raw));
+    stage.render(1, true);
+    const script = stage.scriptOf(1);
+    stage.update(script.stopAt, { hold: 'hammer' });
+    for (const note of all(root, '.now-host .host-note')) assert.equal(text(note), '', 'nothing before the line of the host');
+    stage.update(script.duration);
+    assert.equal(text(one(root, '.now-host .host-line')), host);
+    assert.deepEqual(all(root, '.now-host .host-note').map(text), means.length === 0 ? [] : [means.join('')], host);
+    // The section at the foot of the page has them too, above the note on when the host wrote.
+    assert.deepEqual(all(root, '.host .host-note').map(text), [...means, STR.lens.hostNote], host);
+  }
+});
+
+test('at the hammer the lens adds what the lot did to its winner and to the missions, not a moment before', () => {
+  const facts = (root) => all(root, '.now-facts p').map((el) => [el.className, text(el)]);
+  const cases = [
+    // [night, lot, lines under the verdict]
+    [sealed, 1, [['now-gain is-plus', '估值 91，付 74，赚 17'], ['now-mission', `4 号「${sealed.codename(4)}」的收藏任务完成了，集齐 1 件「甜品」，任务分 +150。`]]],
+    [sealed, 2, [['now-gain is-minus', '估值 64，付 158，亏 94'], ['now-mission', `2 号「${sealed.codename(2)}」的托儿任务砸了，东西被自己买下。`]]],
+    [sealed, 4, []], // a blind box: nobody has a value of its own for it
+    [demo, 4, [['now-gain is-plus', '估值 99，付 95，赚 4'], ['now-mission', `3 号「${demo.codename(3)}」的托儿任务完成了，成交价 95 到了 95，买家不是自己，任务分 +150。`]]],
+    [modelOf(MOCK), 11, [['now-gain', '估值 171，付 171，不赚不亏'], ['now-mission', `4 号「${modelOf(MOCK).codename(4)}」的托儿任务没成，成交价 171 没到 190。`]]],
+  ];
+  for (const [model, lotNo, lines] of cases) {
+    const { root, stage } = build(model);
+    stage.render(lotNo, true);
+    const script = stage.scriptOf(lotNo);
+    let fell = false;
+    for (const t of [...times(script), script.stopAt, script.askAt ?? 0]) {
+      stage.update(t);
+      const over = panel(root).getAttribute('data-phase') === 'hammer';
+      fell ||= over;
+      assert.deepEqual(facts(root), over ? lines : [], `lot ${lotNo} at ${t}`);
+      assert.equal(pending(one(root, '.now-facts')), !over || lines.length === 0, `lot ${lotNo} at ${t}`);
+    }
+    assert.ok(fell, `lot ${lotNo} came to its hammer`);
+    stage.render(lotNo, false);
+    stage.update(stage.durationOf(lotNo, false));
+    assert.equal(panel(root).getAttribute('data-phase'), 'hammer');
+    assert.deepEqual(facts(root), [], `lot ${lotNo} without the lens`);
+  }
+});
+
+test('while a price falls the panel lists the seats, shut, with the pick marked, and nobody is named', () => {
+  const { root, sent, stage } = build(modelOf(CLOCKS));
+  for (const lens of [true, false]) {
+    stage.render(2, lens);
+    const script = stage.scriptOf(2, lens);
+    const box = one(root, '.now-bet');
+    const buttons = all(root, 'button.bet');
+    const seat = Number(buttons[1].getAttribute('data-seat'));
+    let falling = 0;
+    for (const t of times(script)) {
+      stage.update(t, { bets: { 2: seat } });
+      const phase = panel(root).getAttribute('data-phase');
+      assert.equal(pending(box), phase !== 'bet' && phase !== 'bid', `${phase} at ${t}`);
+      assert.deepEqual(buttons.map((el) => el.hasAttribute('disabled')), buttons.map(() => phase !== 'bet'), `${phase} at ${t}`);
+      if (phase !== 'bid') continue;
+      falling += 1;
+      assert.deepEqual(buttons.filter((el) => el.getAttribute('aria-pressed') === 'true'), [buttons[1]]);
+      assert.ok(pending(one(root, '.now-lines')), 'the seats stand where the lines were');
+      assert.ok(pending(one(root, '.now-mine')), 'the marked seat says it');
+      assert.ok(pending(one(root, '.now-who')), 'nobody is named');
+    }
+    assert.ok(falling > 10, `${falling} frames of the falling price`);
+  }
+  assert.deepEqual(sent, []);
+});
+
+test('without the lens the panel has nothing written in private, no cards and no host', () => {
   const { root, stage } = build();
   stage.render(1, false);
   stage.update(stage.durationOf(1, false));
-  assert.equal(all(root, '.now .thought').length, 0);
-  assert.equal(all(root, '.now-host').length, 0);
+  for (const selector of ['.now .thought', '.now-mind', '.now-host']) assert.equal(all(root, selector).length, 0, selector);
   assert.equal(all(root, '.now .verdict-main').length, 1);
 });
 
-test('an all-pay lot asks for a taller panel, and the style sheet holds the room before the hammer', () => {
-  const { root, stage } = build(demo);
-  const long = [];
-  for (const lot of demo.lots) {
-    stage.render(lot.lot, true);
-    if (panel(root).classList.contains('is-long')) long.push(lot.lot);
-  }
-  assert.deepEqual(long, demo.lots.filter((lot) => lot.format === 'all_pay').map((lot) => lot.lot));
-  assert.ok(long.length > 0);
-
+test('the panel keeps one height through the talk, the asking and the bids on a wide screen', () => {
   const css = readFileSync(`${VIEWER}style.css`, 'utf8');
-  assert.match(css, /\.now\[data-phase='bid'\],\s*\.now\[data-phase='hammer'\] \{\s*min-height: calc\(var\(--now-room\) \+ var\(--now-touch\)\);/);
-  const set = (selector, name) => [...css.matchAll(new RegExp(`${selector} \\{[^}]*--now-${name}: (\\d+)px`, 'g'))].map((m) => Number(m[1]));
-  assert.deepEqual(set('\\.now', 'room'), [132]);
-  assert.deepEqual(set('\\.now\\.is-long', 'room'), [184]);
-  // the lot of the question, with one line or two that say how the guess fared
-  assert.deepEqual(set("\\.now\\[data-guessed='1'\\]", 'room'), [163]);
-  assert.deepEqual(set("\\.now\\[data-guessed='2'\\]", 'room'), [186]);
-  // what the button for a finger adds: with a mouse, with a finger, and on a phone
-  assert.deepEqual(set('\\.now', 'touch'), [0, 13, 5]);
+  // After the hammer the panel may grow past it, but the same height is the least there too. The
+  // card of the big question is taller by itself, and the three minutes ask nothing.
+  const kept = /\.now\.has-bet:not\(\[data-phase='ask'\]\) \{\s*min-height: (\d+)(?:px)?;/g;
+  const heights = [...css.matchAll(kept)].map((match) => Number(match[1]));
+  assert.equal(heights.length, 2, 'once for the wide screen, once taken back for the narrow one');
+  assert.ok(heights[0] > 0 && heights[1] === 0, heights.join());
+  const narrow = /@media \(max-width: 860px\) \{[\s\S]*?\n\}/.exec(css)?.[0] ?? '';
+  assert.equal([...narrow.matchAll(kept)].length, 1, 'the narrow screen has no least height');
+  assert.ok(!/\.now[^{]*\{[^}]*(?<![\w-])(?:max-)?height: \d/.test(css), 'nothing keeps the panel from growing');
 });
 
-test('the three-minute version has the panel without buttons, host or thought', () => {
+test('the three-minute version has the panel without buttons, asking, private words or host', () => {
   const { root, stage } = build();
   stage.render(1, true, { recap: true });
   const script = stage.recapScriptOf(1);
-  for (const selector of ['.now-next', '.now-actions', '.now-go', '.now-note', '.now-host', '.now .thought']) assert.equal(all(root, selector).length, 0, selector);
+  for (const selector of ['.now-next', '.now-go', '.now-note', '.now-host', '.now-bet', '.now-mind']) assert.equal(all(root, selector).length, 0, selector);
+  assert.ok(!panel(root).classList.contains('has-bet'), 'and it keeps no room for the asking');
   stage.update(talkBeats(script)[0].start);
   assert.equal(panel(root).getAttribute('data-phase'), 'talk');
   assert.equal(text(one(root, '.now-item.is-current .now-line')), sealed.lot(1).talk[0].text);
+  stage.update(script.bidStart + 1.2 + 0.01);
+  assert.equal(panel(root).getAttribute('data-phase'), 'bid');
+  assert.ok(!pending(one(root, '.now-num')), 'the bids are put up beside the words there too');
   stage.update(script.duration);
   assert.equal(panel(root).getAttribute('data-phase'), 'hammer');
 });
@@ -333,8 +462,8 @@ test('a lot nobody spoke in shows the bids from the start', () => {
   const { root, stage } = build(quiet);
   stage.render(1, true);
   stage.update(0);
-  assert.deepEqual(parts(root), ['now-bid']);
-  assert.equal(text(one(root, '.now-doing')), text(one(root, '.bids .env-caption')));
+  assert.deepEqual(parts(root), ['now-head']);
+  assert.equal(text(one(root, '.now-lead')), text(one(root, '.bids .env-caption')));
 });
 
 test('the stage brings the panel into view, unless the reader is already below the bids', () => {

@@ -233,7 +233,7 @@ test('the stage opens the first lot with the card, and only when it is asked to'
   const classes = (root) => root.children.map((child) => child.className.split(' ')[0]);
   const { root, stage } = build(mock);
   stage.render(1, true, { opening: true });
-  assert.deepEqual(classes(root), ['lot-card', 'now', 'lens-note', 'opening-card', 'bids', 'overlay', 'seats', 'chat-box', 'host']);
+  assert.deepEqual(classes(root), ['lot-top', 'now', 'lens-note', 'opening-card', 'bids', 'overlay', 'seats', 'chat-box', 'host']);
   assert.equal(all(root, '.pred-item').length, 4);
   stage.render(1, false, { opening: true });
   assert.equal(all(root, '.opening-card').length, 1, 'the predictions are public: with the lens off too');

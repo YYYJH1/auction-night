@@ -19,7 +19,7 @@ const ZH = Object.freeze({
 
   'hero.title': 'AI 拍卖之夜',
   'hero.lead': '六个大模型和两个规则机器人，按六种教科书拍卖规则竞拍十二件拍品，拍完由主持人和两位评委复盘这一夜。',
-  'hero.alt': '回放页播放一件拍品：座位依次发言，每句话下面挂着座位的内心独白，密封出价一个个拆开，落槌，盲盒公布真值',
+  'hero.alt': '回放页播放一件拍品：座位依次发言，页面问观众谁会拍下，密封出价一个个拆开，旁边摆着各个座位刚才说过的话，落槌，盲盒公布真值',
   'hero.caption': '演示夜第 5 件，盲盒：赢家付 95 买下真值 84 的东西，正是赢家诅咒。',
 
   'start.title': '先看这个',
@@ -28,7 +28,7 @@ const ZH = Object.freeze({
   'start.guess.body': '演示夜第 10 件是盲盒。听完各个座位的发言，猜谁会拍下、多少钱成交，再看信封一个个打开。',
   'start.guess.go': '猜一次',
   'start.lot.title': '演示夜第 5 件',
-  'start.lot.body': '盲盒拍卖。座位依次发言，内心独白挂在每句话下面，密封出价一个个拆开，最后公布真值。',
+  'start.lot.body': '盲盒拍卖。座位依次发言，密封出价一个个拆开，旁边摆着各人刚才说过的话，最后公布真值。',
   'start.lot.go': '看这一件',
   'start.recap.title': '三分钟版',
   'start.recap.body': '演示夜里的高光片段，按夜里的顺序连成一段，每段前有标题卡。',
@@ -84,7 +84,7 @@ const EN = Object.freeze({
   'hero.lead':
     'Six language models and two rule-based bots bid for twelve lots under six textbook auction rules, and afterwards a host and two judges review the night.',
   'hero.alt':
-    'The replay page playing one lot: the seats talk, each with a private thought under the line, the sealed bids open one by one, the hammer falls and the blind box shows its true value',
+    'The replay page playing one lot: the seats talk, the page asks who will win, the sealed bids open one by one next to what each seat had said, the hammer falls and the blind box shows its true value',
   'hero.caption': "Lot 5 of the demo night, a blind box: the winner paid 95 for an item worth 84, the winner's curse.",
 
   'start.title': 'Start here',
@@ -95,7 +95,7 @@ const EN = Object.freeze({
   'start.guess.go': 'Make a guess',
   'start.lot.title': 'Lot 5 of the demo night',
   'start.lot.body':
-    'A blind box. The seats talk, each line with a private thought under it, the sealed bids open one by one, and the true value comes last.',
+    'A blind box. The seats talk, the sealed bids open one by one next to what each seat had said, and the true value comes last.',
   'start.lot.go': 'Watch the lot',
   'start.recap.title': 'The three-minute version',
   'start.recap.body': 'The best moments of the demo night in the order they happened, each with a title card.',

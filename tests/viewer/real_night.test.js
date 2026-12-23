@@ -17,7 +17,7 @@ import { grabsOf, ladderOf, stopOf } from '../../viewer/anim/dutch.js';
 import { frameAt as englishFrame, duration as englishDuration, winnerExitOf } from '../../viewer/anim/english.js';
 import { animationFor } from '../../viewer/anim/index.js';
 import { clock } from '../../viewer/lib/format.js';
-import { momentStart } from '../../viewer/lib/highlights.js';
+import { linkTarget, momentStart } from '../../viewer/lib/highlights.js';
 import { indexReplay, validateReplay } from '../../viewer/lib/replay.js';
 import { createStage } from '../../viewer/ui/stage.js';
 import { launch, withPage } from './app_harness.js';
@@ -110,6 +110,9 @@ test('with the lens on, the chat hangs the monologue and the reading under the l
   const stage = createStage(doc, root, m, {});
   for (const lens of [true, false]) {
     stage.render(1, lens);
+    const written = () => root.querySelectorAll('li.bubble .thought').map((el) => el.textContent).join('');
+    assert.equal(written(), '', 'nothing private before the hammer');
+    stage.update(stage.durationOf(1, lens));
     const bubbles = root.querySelectorAll('li.bubble');
     assert.equal(bubbles.length, 8);
     const withMono = bubbles.filter((b) => b.querySelector('p.mono') !== null);
@@ -253,7 +256,7 @@ test('a link to a highlight lands on the line, the bids or the hammer that its f
   const seen = new Set();
   for (const id of [3, 10, 7, 12]) {
     const item = m.highlight(id);
-    const start = momentStart(m.lot(item.lot), stage.scriptOf(item.lot), item);
+    const start = linkTarget(m.lot(item.lot), stage.scriptOf(item.lot), item).t;
     await withPage(loaded({ hash: `#/n/${NIGHT}/moment/${id}` }), async (page) => {
       assert.equal(page.currentLot(), String(item.lot), `highlight ${id}`);
       assert.equal(page.text('time').split(' / ')[0], clock(start), `highlight ${id}`);

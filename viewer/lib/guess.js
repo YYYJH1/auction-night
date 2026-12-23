@@ -1,6 +1,7 @@
-// The audience's guess: which lot of a night is asked about, what there is to choose from, and
-// whether a choice was right. Pure functions of the replay. Nothing that is picked here is kept
-// or sent anywhere.
+// The audience's guess: which lot of a night is asked about on a card of its own, who can be
+// picked before the bids of the other lots, what there is to choose from, whether a choice was
+// right and how many were. Pure functions of the replay and of what was picked, which lives in
+// lib/state.js and is never sent anywhere.
 
 import { envelopeOrder } from '../anim/envelopes.js';
 import { verdictOf } from '../anim/verdict.js';
@@ -17,6 +18,16 @@ export function seatsToGuess(lot) {
   return envelopeOrder(lot)
     .map((row) => row.seat)
     .sort((a, b) => a - b);
+}
+
+/**
+ * The seats that take part in a lot, in the order of their numbers: what the audience can pick
+ * before the bids of a lot. These are the seats the lot lists as active, and when it lists
+ * none, those that have an envelope.
+ */
+export function candidatesOf(lot) {
+  const active = [...new Set(lot.active ?? [])].sort((a, b) => a - b);
+  return active.length > 0 ? active : seatsToGuess(lot);
 }
 
 /** A lot that can be asked about: a blind box that was sold, with a bid to guess at. */
@@ -69,4 +80,26 @@ export function judgeGuess(lot, guess) {
     seat: seat === null ? null : { seat, hit: !verdict.unsold && seat === verdict.winner },
     band: band === null ? null : { band, hit: !verdict.unsold && band === bandAt(lot.item.tier, verdict.price) },
   };
+}
+
+/**
+ * How the viewer has done tonight, {hits, total}: the lots on which a seat was picked, before
+ * the bids (state.bets, lib/state.js) or on the card of the question, and whose hammer has been
+ * shown (state.shown). A lot that was not sold does not count.
+ */
+export function tallyOf(model, state) {
+  const picks = new Map(Object.entries(state.bets ?? {}).map(([lot, seat]) => [Number(lot), seat]));
+  const { guess } = state;
+  if (guess?.status === 'answered' && guess.seat !== null) picks.set(guess.lot, guess.seat);
+  let hits = 0;
+  let total = 0;
+  for (const [lotNo, seat] of picks) {
+    const lot = model.lot(lotNo);
+    if (lot === null || state.shown?.[lotNo] !== 'hammer') continue;
+    const verdict = verdictOf(lot);
+    if (verdict.unsold) continue;
+    total += 1;
+    if (verdict.winner === seat) hits += 1;
+  }
+  return { hits, total };
 }

@@ -2,15 +2,13 @@
 //
 // The DOM is built once per lot; update(frame) only changes classes and text. Nothing on the
 // cells says that a seat waits or hesitates: the clock is a way to show a result that was fixed
-// before it started. Under the hole-card lens, each seat's grab price is drawn as a small badge
-// on the cell where that seat would have bought, from the first frame on, together with a
-// list in words. They are private until the end of the night, and they are already decided
-// when the clock starts, which is what drawing them from the start shows.
+// before it started. Under the hole-card lens, once the hammer has fallen, each seat's grab
+// price is drawn as a small badge on the cell where that seat would have bought, together with a
+// list in words. They were written in private: before the hammer neither is in the page.
 
 import { h, setAttr, setText, toggle } from '../lib/dom.js';
 import { MUTED_REASON } from '../lib/replay.js';
 import { STR } from '../lib/strings.js';
-import { monologueList } from '../ui/monologue.js';
 import { renderVerdict } from '../ui/verdict.js';
 import { grabsOf, layout } from './dutch.js';
 
@@ -28,7 +26,7 @@ function grabLine(g, model) {
 
 /**
  * Mount the clock of a lot under `parent`. update(frame) returns the sentence under it.
- * ctx: {model, lens, bidThoughts}  (bidThoughts is null when the lens is off)
+ * ctx: {model, lens}
  */
 export function mountDutch(doc, parent, lot, ctx) {
   const { model } = ctx;
@@ -36,11 +34,16 @@ export function mountDutch(doc, parent, lot, ctx) {
   const grabs = ctx.lens === true ? grabsOf(lot) : [];
   const quoted = (seat) => `「${model.codename(seat)}」`;
 
+  const badgeSeats = []; // [{el, seat}]: the dots of the grab prices, empty before the hammer
   const cells = plan.ladder.map((price, i) => {
     const who = h(doc, 'span', { class: 'dut-who' });
     const badges = grabs
       .filter((g) => g.cell === i)
-      .map((g) => h(doc, 'span', { class: `seat-no seat-c${g.seat} dut-grab` }, String(g.seat)));
+      .map((g) => {
+        const badge = h(doc, 'span', { class: `seat-no seat-c${g.seat} dut-grab is-pending` });
+        badgeSeats.push({ el: badge, seat: g.seat });
+        return badge;
+      });
     const el = h(
       doc,
       'li',
@@ -54,18 +57,13 @@ export function mountDutch(doc, parent, lot, ctx) {
   });
   const row = h(doc, 'ol', { class: 'dut-cells' }, cells.map((cell) => cell.el));
 
+  const grabTitle = h(doc, 'p', { class: 'dut-grab-title' });
+  const grabRows = grabs.map((g) => ({ el: h(doc, 'li', {}), words: grabLine(g, model) }));
   const grabBox =
     grabs.length > 0
-      ? h(
-          doc,
-          'div',
-          { class: 'dut-grab-list' },
-          h(doc, 'p', { class: 'dut-grab-title' }, STR.dutch.grabs),
-          h(doc, 'ul', {}, grabs.map((g) => h(doc, 'li', {}, grabLine(g, model)))),
-        )
+      ? h(doc, 'div', { class: 'dut-grab-list is-pending' }, grabTitle, h(doc, 'ul', {}, grabRows.map((row) => row.el)))
       : null;
 
-  const { root: monologueRoot, items: monologues } = monologueList(doc, ctx.bidThoughts, model);
   const caption = h(doc, 'p', { class: 'env-caption', 'aria-live': 'polite' });
   const verdictBox = h(doc, 'div', { class: 'verdict' });
   const root = h(
@@ -77,10 +75,21 @@ export function mountDutch(doc, parent, lot, ctx) {
     caption,
     grabBox,
     verdictBox,
-    monologueRoot,
   );
   parent.appendChild(root);
   let verdictKey = -1;
+
+  /** Put the grab prices into the page (with `open`) or take them out again. */
+  function showGrabs(open) {
+    for (const { el, seat } of badgeSeats) {
+      toggle(el, 'is-pending', !open);
+      setText(el, open ? String(seat) : '');
+    }
+    if (grabBox === null) return;
+    toggle(grabBox, 'is-pending', !open);
+    setText(grabTitle, open ? STR.dutch.grabs : '');
+    for (const row of grabRows) setText(row.el, open ? row.words : '');
+  }
 
   function update(frame) {
     setAttr(root, 'data-phase', frame.phase);
@@ -91,7 +100,7 @@ export function mountDutch(doc, parent, lot, ctx) {
       for (const name of STATE_CLASSES) toggle(cell.el, name, name === wanted);
       setText(cell.who, c.buyer === null ? '' : STR.dutch.buyer(c.buyer));
     });
-    monologues.forEach((item) => toggle(item, 'is-pending', frame.phase === 'intro'));
+    showGrabs(frame.verdict !== null);
 
     let text = '';
     if (plan.ladder.length === 0) text = frame.phase === 'intro' ? '' : STR.dutch.nobody;

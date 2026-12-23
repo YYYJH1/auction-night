@@ -8,7 +8,7 @@
 //   lots         the lots one by one, with the stage
 //   recap        the three-minute version: a plan of segments (lib/recap.js) on one clock
 //   highlights   the list of highlights
-//   awards       the awards, and the findings of the judges and the program
+//   awards       the ranking of the night, the awards, and the findings of the judges and the program
 //   review       the review of the host: its recap, and its predictions with what became of them
 // The lots and the recap are played by the same reducer (lib/state.js). The recap is a night
 // of one unit as long as its plan, so play, pause, speed, seek and the end of the night work
@@ -20,19 +20,21 @@
 // recap keeps its own pace and never stops. The clock runs while the state says it is moving
 // (isMoving), so a stop asks for no frames.
 //
-// One lot of a night asks the audience how it will end (lib/guess.js, lib/state.js). While the
-// question is open that lot is shown with the lens shut (lensShown). A part that shows the
-// result of the lot in another way closes the question (spoil).
+// Before the bids of a lot the audience may pick who will take it, and one lot of the night asks
+// how it will end on a card of its own (lib/guess.js, lib/state.js). While that question is open
+// its lot is shown with the lens shut (lensShown). A part that shows how lots end in another way
+// takes away what was left to ask about them (spoil).
 
 import { clear, h, setAttr, setText } from './lib/dom.js';
 import { createClock } from './lib/clock.js';
 import { clock } from './lib/format.js';
-import { guessLotOf } from './lib/guess.js';
-import { momentStart } from './lib/highlights.js';
+import { guessLotOf, tallyOf } from './lib/guess.js';
+import { linkTarget } from './lib/highlights.js';
 import { fetchReplayText, parseReplay, readFileText, ReplayError } from './lib/load.js';
 import { planRecap, recapAt, segmentStart } from './lib/recap.js';
 import { formatHash, formatMomentHash, formatPageHash, PAGES, parseHash, replayParam } from './lib/route.js';
 import { cleanLine } from './lib/safe.js';
+import { rankingOf } from './lib/standings.js';
 import { initialState, isAsking, isMoving, lensShown, reduce, SPEEDS } from './lib/state.js';
 import { STR } from './lib/strings.js';
 import { pledgeBrokenOn } from './lib/verdicts.js';
@@ -271,13 +273,17 @@ function dispatchRecap(action) {
   if (isMoving(recapState)) frames.start();
 }
 
-/** Reaching the end of the last lot, or of the recap, opens the highlights and the review. */
+/**
+ * Reaching the end of the last lot, or of the recap, opens the highlights, the review and the
+ * ranking. Under the last lot the ranking is on show at once, so there is nothing left to ask.
+ */
 function noteEnd() {
   if (revealed) return;
   const last = session.model.lotNos.at(-1);
   const lotsOver = view === 'lots' && !isMoving(state) && state.lot === last && state.t >= session.ctx.durationOf(last, lensShown(state));
   const recapOver = view === 'recap' && !isMoving(recapState) && recapState.t >= session.recap.plan.length;
   if (lotsOver || recapOver) revealed = true;
+  if (lotsOver && rankingOf(session.model) !== null) spoil();
 }
 
 function refresh(before) {
@@ -288,20 +294,20 @@ function refresh(before) {
     visited.add(state.lot);
     lotList.update(state.lot, visited);
   }
-  stage.update(state.t, { hold: state.hold, guess: state.guess });
+  stage.update(state.t, { hold: state.hold, guess: state.guess, bets: state.bets, shown: state.shown, mind: state.mind });
   syncControls();
 }
 
-/** The result of the lot of the question has been shown another way: nothing left to ask. */
-function spoil() {
-  state = reduce(state, { type: 'spoil' }, session.ctx).state;
+/** How lot `lot` ends, or every lot without it, has been shown another way: nothing left to ask. */
+function spoil(lot) {
+  state = reduce(state, { type: 'spoil', lot }, session.ctx).state;
 }
 
 function refreshRecap(force) {
   const { stage, lotList, visited, recap } = session;
   const at = recapAt(recap.plan, recapState.t);
   if (at.segment === null) return;
-  if (at.segment.lot === state.guess?.lot) spoil();
+  spoil(at.segment.lot);
   if (force || shownRecap === null || shownRecap.index !== at.index || shownRecap.lens !== recapState.lens) {
     shownRecap = { index: at.index, lens: recapState.lens };
     stage.render(at.segment.lot, recapState.lens, { recap: true });
@@ -319,19 +325,21 @@ function refreshRecap(force) {
 function renderPage() {
   const { model, ui } = session;
   clear(els.page);
-  // The highlights and the review tell how the night ended, so they stand behind a gate until it
-  // has been watched to its end or the reader opens it.
+  // The highlights, the review and the ranking on the awards page tell how the night ended, so
+  // they stand behind a gate until it has been watched to its end or the reader opens it.
   const onReveal = () => {
     revealed = true;
     renderPage();
     els.page.focus?.({ preventScroll: true }); // the button that was pressed is gone
   };
-  // Unfolded, the highlights and the review tell how every lot ended. The awards tell it of the
-  // lot of the question only when a pledge on that lot was broken.
-  const tells = { highlights: revealed, review: revealed, awards: pledgeBrokenOn(model, state.guess?.lot) };
-  if (tells[view]) spoil();
+  // Unfolded, the highlights and the review tell how every lot ended, and the ranking on the
+  // awards page how every seat did. The award cards tell it of the lot of the question only, and
+  // only when a pledge on that lot was broken.
+  const told = view === 'highlights' || view === 'review' || (view === 'awards' && rankingOf(model) !== null);
+  if (revealed && told) spoil();
+  else if (view === 'awards' && state.guess !== null && pledgeBrokenOn(model, state.guess.lot)) spoil(state.guess.lot);
   if (view === 'awards') {
-    mountAwards(doc, els.page, model, { lens: state.lens });
+    mountAwards(doc, els.page, model, { lens: state.lens, revealed, onReveal, tally: tallyOf(model, state) });
   } else if (view === 'highlights') {
     mountHighlights(doc, els.page, model, { lens: state.lens, revealed, ui: ui.highlights, onReveal });
   } else if (view === 'review') {
@@ -391,14 +399,17 @@ function followAddress() {
   }
 }
 
-/** The lot and time of a highlight on the clock of its lot, or null when it cannot be played. */
+/**
+ * Where the link of a highlight lands, {lot, t, seat} on the clock of its lot (lib/highlights.js),
+ * or null when it cannot be played.
+ */
 function momentOf(model, stage, id, lens) {
   const light = model.highlight(id);
   if (light === null || light.lot === null) return null;
   const lot = model.lot(light.lot);
   const script = stage.scriptOf(light.lot, lens);
   if (lot === null || script === null) return null;
-  return { lot: light.lot, t: momentStart(lot, script, light) };
+  return { lot: light.lot, ...linkTarget(lot, script, light) };
 }
 
 // --------------------------------------------------------------------------- starting
@@ -436,7 +447,7 @@ function start(model, { honourHash, localFile }) {
 
   const link = honourHash ? parseHash(window.location.hash) : null;
   const moment = link?.moment == null ? null : momentOf(model, stage, link.moment, true); // a night opens with the lens on
-  const asked = { lot: moment?.lot ?? link?.lot ?? null, at: moment?.t ?? 0, moment: moment !== null };
+  const asked = { lot: moment?.lot ?? link?.lot ?? null, at: moment?.t ?? 0, moment: moment !== null, seat: moment?.seat ?? null };
   state = initialState(ctx, { ...asked, reducedMotion: reduceMotion });
   recapState = { lot: 1, t: 0, playing: false, speed: 1, lens: state.lens, halt: false, hold: null, guess: null };
   const opening = PAGES.includes(link?.view) && (link.view !== 'recap' || plan.segments.length > 0) ? link.view : 'lots';

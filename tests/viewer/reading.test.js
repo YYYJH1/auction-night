@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 import { animationFor } from '../../viewer/anim/index.js';
-import { readingOf } from '../../viewer/lib/lines.js';
+import { glancesOf, readingOf } from '../../viewer/lib/lines.js';
 import { indexReplay } from '../../viewer/lib/replay.js';
 import { READING, stateAt } from '../../viewer/lib/script.js';
 import { createStage } from '../../viewer/ui/stage.js';
@@ -27,8 +27,6 @@ const nights = FILES.map((name) => {
 
 /** The characters of a text that have to be read: code points, white space not counted. */
 const counted = (text) => Array.from(text.replace(/\s/g, '')).length;
-/** The icon that opens a thought on the panel; it is a picture, not a word. */
-const ICON = /^(?:\u{1F4AD}|\u{1F52E}) /u;
 const lengthOf = (beat) => beat.end - beat.start;
 
 function* lots() {
@@ -47,9 +45,7 @@ test('no line and no line of the host goes by faster than nine visible character
     const talks = script.beats.filter((beat) => beat.kind === 'talk');
     assert.equal(talks.length, reading.lines.length, where);
     talks.forEach((beat, i) => {
-      const { open, inner } = reading.lines[i];
-      assert.ok(lengthOf(beat) >= (open + inner) / READING.perSecond, `${where} line ${i + 1}`);
-      if (inner > 0) assert.ok(beat.thoughtAt - beat.start >= open / READING.perSecond, `${where} line ${i + 1}: said before thought`);
+      assert.ok(lengthOf(beat) >= reading.lines[i] / READING.perSecond, `${where} line ${i + 1}`);
     });
     const host = script.beats.find((beat) => beat.kind === 'host');
     assert.ok(lengthOf(host) >= reading.host / READING.perSecond, `${where} host`);
@@ -63,8 +59,9 @@ test('the panel shows the words that are counted, and no others', () => {
     const items = root.querySelectorAll('.now .now-item');
     assert.equal(items.length, reading.lines.length, where);
     items.forEach((item, i) => {
-      const shown = item.children.map((part) => (part.classList.contains('now-mono') ? part.textContent.replace(ICON, '') : part.textContent));
-      assert.equal(counted(shown.join('')), reading.lines[i].open + reading.lines[i].inner, `${where} line ${i + 1}`);
+      // The words above the line are the page's own, shown beside the bid.
+      const shown = item.children.filter((part) => !part.classList.contains('now-was')).map((part) => part.textContent);
+      assert.equal(counted(shown.join('')), reading.lines[i], `${where} line ${i + 1}`);
     });
     stage.update(stage.durationOf(lotNo, lens));
     const host = root.querySelector('.now .host-line');
@@ -78,7 +75,8 @@ test('every lot stops with the verdict in the picture, and goes on with somethin
     const anim = animationFor(lot.format);
     const script = stage.scriptOf(lotNo, lens);
     assert.ok(script.stopAt > script.hammerAt && script.stopAt <= script.resumeAt, where);
-    const frameOf = (t) => anim.frameAt(lot, stateAt(script, t).bidT, { trueValue: model.reveal.true_values[lotNo] ?? null, lens });
+    const rest = glancesOf(model, lot);
+    const frameOf = (t) => anim.frameAt(lot, stateAt(script, t).bidT, { trueValue: model.reveal.true_values[lotNo] ?? null, lens, rest });
     assert.notEqual(frameOf(script.stopAt).verdict, null, `${where}: the hammer has fallen`);
     if (lot.format === 'blind_box') {
       assert.equal(frameOf(script.stopAt).reveal, null, `${where}: the box is still shut`);

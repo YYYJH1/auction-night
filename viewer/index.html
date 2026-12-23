@@ -11,29 +11,42 @@
                      the lot and a glossary of its terms, and the hole-card lens (on by default)
                      that shows what the players did not see: private values, missions, battle
                      plans, inner monologues, and the reference numbers that depend on them.
+                     With the lens on, the running earnings of every seat stand beside the lot
+                     card (below the panel on a narrow screen): what the things it won are worth
+                     to it, less what it paid. A blind box counts once it has been opened.
                      Under the lot card a panel says what is going on now: the line being said,
-                     with what was thought, then how the bidding goes, then the verdict. The pace
-                     is that of a reader, who can read about nine characters a second at normal
-                     speed. The page stops at each hammer until told to go on; the switch in the
-                     bar turns that off.
-                     At the last blind box that was sold it also stops before the envelopes open
-                     and asks who will win it and at what price. The lens is shut on that lot
-                     until the question is answered or skipped. The answer stays in the page.
-                     The first lot opens with the predictions of the host;
+                     then a few seconds in which the viewer may pick who will take the lot,
+                     then each bid as it is shown beside what that seat had said, then the
+                     verdict with what one seat wrote in private, first the winner when it
+                     wrote any. What a seat wrote in private for a lot (monologues, its reading
+                     of another purse, the exit price of the winner of an English lot, the
+                     prices of a Dutch one) comes into the page only when the hammer of that lot
+                     has fallen. The pace is that of a reader, who can read about nine
+                     characters a second at normal speed. The page stops at each hammer until
+                     told to go on; the switch in the bar turns that off.
+                     At the last blind box that was sold it stops before the envelopes open and
+                     asks who will win it and at what price. The lens is shut on that lot until
+                     the question is answered or skipped. What the viewer picks, here or on the
+                     other lots, is counted through the night and stays in the page.
+                     The first lot opens with the predictions of the host. Once the last lot has
+                     played out, the ranking of the night is written under its card;
       recap          the three-minute version: the best highlights, each with a title card, in
                      the order of the night;
       highlights     the list of highlights with their fun score, each a link to its moment;
-      awards         the awards with the rule of each and the figure behind it, then the
-                     findings (broken pledges, false claims, collusion) with what each rests
-                     on and a notice when a judge was absent, and the bots listed apart as a
-                     reference;
+      awards         the ranking of the night (rank, earnings, mission bonus and total of each
+                     seat, the rule bots unranked), then the awards with the rule of each and the
+                     figure behind it, then the findings (broken pledges, false claims,
+                     collusion) with what each rests on and a notice when a judge was absent,
+                     and the bots listed apart as a reference;
       review         the review of the host: its recap of the night, and its predictions with
                      what became of them.
-    The highlights, the awards and the review spoil the night. The list of highlights and the
-    review stay folded until the night has been watched to its end or the reader unfolds them.
-    With the lens off, whatever rests on something private is held back: awards and highlights
-    by their `basis` in the replay, false claims, collusion, the results of the predictions and
-    the recap of the host as a whole, and the engine's record line of a broken pledge.
+    The highlights, the awards and the review spoil the night. The list of highlights, the
+    review and the ranking on the awards page stay folded until the night or its three-minute
+    version has been watched to its end or the reader unfolds them. With the lens off, whatever
+    rests on something private is held back: awards and highlights by their `basis` in the
+    replay, false claims, collusion, the results of the predictions and the recap of the host as
+    a whole, and the engine's record line of a broken pledge. The ranking of the night is shown
+    either way.
 
   How to open it
     Serve the repository folder with any static file server, then open
@@ -42,7 +55,8 @@
     file:// in most browsers, so a server is needed.
     Deep links work with back and forward:
       #/n/<night id>/lot/<k>         a lot
-      #/n/<night id>/moment/<id>     the lot of a highlight, at the moment where it begins
+      #/n/<night id>/moment/<id>     the lot of a highlight, at the moment where it begins; one
+                                     about a reading of a purse that missed, at the hammer
       #/n/<night id>/recap           the three-minute version
       #/n/<night id>/highlights      the list of highlights
       #/n/<night id>/awards          the awards and the findings
@@ -60,15 +74,18 @@
   Layout of this folder
     app.js        wiring: address, clock, keyboard, controls, the five parts
     lib/          pure functions: reading and checking a replay, text hygiene, the lines of a
-                  lot and the time it takes to read them, the script of a lot, playback state,
-                  the question to the audience, addresses, the hole-card lens, the overlay
-                  numbers, the awards, the highlights, the findings, the review, the plan of
+                  lot and the time it takes to read them, the script of a lot and its reading
+                  pace, playback state, what the audience picks, addresses, the hole-card lens,
+                  the overlay numbers, the running earnings and the ranking, the missions that a
+                  lot settled, the awards, the highlights, the findings, the review, the plan of
                   the three-minute version
     anim/         bid animations: frameAt(lot, t) is pure, the *_view.js files draw frames
-    ui/           DOM pieces: stage, the panel of what is going on now and the question card in
-                  it, seats, chat, lot list, verdict, overlay and glossary, the links of the
-                  parts, the awards page with the findings, the highlights page, the review
-                  page and the card of predictions, the gate, the recap caption
+    ui/           DOM pieces: stage, the panel of what is going on now with the pick of the
+                  audience, the question card and the thoughts after the hammer in it, seats,
+                  chat, lot list, verdict, overlay and glossary, the running earnings, the
+                  ranking of the night, the links of the parts, the awards page with the
+                  findings, the highlights page, the review page and the card of predictions,
+                  the gate, the recap caption
     style.css     all styling, with the layout for phones at the end
 -->
 <html lang="zh-CN">

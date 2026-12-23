@@ -147,3 +147,16 @@ export function momentStart(lot, script, light) {
   }
   return script.bidStart;
 }
+
+/**
+ * Where the link of a highlight lands, {t, seat}: momentStart, except for a miss of mind
+ * reading. What that one is about was written in private, which the page shows once the hammer
+ * has fallen, so the link lands on the hammer, with the panel on the seat that made the guess
+ * (the first seat of the highlight). `seat` is null for every other highlight.
+ */
+export function linkTarget(lot, script, light) {
+  if (light.category === 'mindread_miss' && Number.isFinite(script.hammerAt)) {
+    return { t: script.hammerAt, seat: light.seats[0] ?? null };
+  }
+  return { t: momentStart(lot, script, light), seat: null };
+}
