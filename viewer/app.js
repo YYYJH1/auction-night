@@ -16,18 +16,23 @@
 // speed are shared: both states always agree on them. A part is chosen by the address, so the
 // links of the top bar, the back button and a pasted link all work the same way.
 //
+// On a phone the top bar is one row: the name of the night, a button that unfolds the rest, and
+// the play button (style.css). The page folds the bar again when it follows the address to a part,
+// a lot or a highlight, when a link of the parts is chosen, and when a night is opened.
+//
 // The lots are paced for reading (lib/script.js) and stop at the hammer until told to go on; the
 // recap keeps its own pace and never stops. The clock runs while the state says it is moving
 // (isMoving), so a stop asks for no frames. The page brings the panel into view by itself at a
 // stop, and when playing on or a button of the panel reaches the talk or the asking, unless the
-// viewer has scrolled up by hand in that lot (followHand).
+// viewer has scrolled up by hand in that lot (followHand). The link of a highlight brings it onto
+// the screen wherever the window stood (showMoment).
 //
 // Before the bids of a lot the audience may pick who will take it, and one lot of the night asks
 // how it will end on a card of its own (lib/guess.js, lib/state.js). While that question is open
 // its lot is shown with the lens shut (lensShown). A part that shows how lots end in another way
 // takes away what was left to ask about them (spoil).
 
-import { clear, h, setAttr, setText } from './lib/dom.js';
+import { clear, h, setAttr, setText, toggle } from './lib/dom.js';
 import { createClock } from './lib/clock.js';
 import { clock, nightName } from './lib/format.js';
 import { guessLotOf, tallyOf } from './lib/guess.js';
@@ -55,6 +60,7 @@ const byId = (id) => doc.getElementById(id);
 const els = {
   bar: byId('topbar'),
   night: byId('night-label'),
+  more: byId('more'),
   views: byId('views'),
   controls: byId('controls'),
   transport: byId('transport'),
@@ -145,6 +151,10 @@ function fail(error) {
 
 // --------------------------------------------------------------------------- controls
 
+// Tells the style sheet how high the top bar is now (followBarHeight). The observer hears of a new
+// height only after the next layout, so whoever scrolls at once after a change measures first.
+let measureBar = () => {};
+
 /**
  * The top bar can wrap onto a second row, and the column of lots sticks below it, so the page
  * measures the bar and tells the style sheet (--topbar-h). Without ResizeObserver the style
@@ -153,13 +163,27 @@ function fail(error) {
 function followBarHeight() {
   const root = doc.documentElement;
   if (!els.bar || !root?.style || typeof window.ResizeObserver !== 'function') return;
-  const measure = () => root.style.setProperty('--topbar-h', `${els.bar.offsetHeight}px`);
-  new window.ResizeObserver(measure).observe(els.bar);
-  measure();
+  measureBar = () => root.style.setProperty('--topbar-h', `${els.bar.offsetHeight}px`);
+  new window.ResizeObserver(measureBar).observe(els.bar);
+  measureBar();
+}
+
+/**
+ * Fold the bar of a phone to its one row, or unfold it. A wide window shows all of the bar either
+ * way (style.css).
+ */
+function foldBar(folded) {
+  const held = doc.activeElement;
+  toggle(els.bar, 'is-folded', folded);
+  setAttr(els.more, 'aria-expanded', !folded);
+  // The control that was in use may be among those that are gone: the keyboard goes on from the button.
+  if (folded && held && held !== els.more && els.bar.contains?.(held) && held.offsetParent === null) els.more.focus?.();
 }
 
 function initControls() {
   setText(els.fileLabel, STR.openAnother);
+  setText(els.more, STR.controls.more);
+  els.more.addEventListener('click', () => foldBar(els.more.getAttribute('aria-expanded') === 'true'));
   setText(els.lotsTitle, STR.lotList.title);
   setAttr(els.speeds, 'aria-label', STR.controls.speeds);
   setAttr(els.scrub, 'aria-label', STR.controls.seek);
@@ -455,6 +479,7 @@ function setView(next) {
 function followAddress() {
   const link = parseHash(window.location.hash);
   if (link === null || session === null) return;
+  foldBar(true);
   if (PAGES.includes(link.view)) {
     setView(link.view);
     return;
@@ -462,7 +487,22 @@ function followAddress() {
   if (link.view === 'lot' || link.view === 'moment') {
     setView('lots');
     dispatch({ type: 'hash', hash: window.location.hash });
+    if (link.view === 'moment') showMoment();
   }
+}
+
+/**
+ * Whoever follows the link of a highlight wants to see that moment: the panel comes onto the
+ * screen, wherever the window stood in the list.
+ */
+function showMoment() {
+  scrolledUp = false;
+  // The bar may have just become higher, with the controls of the lot, and the panel is to come to
+  // rest below it.
+  measureBar();
+  // A bar that stays at the top of the window covers that much of it; one that scrolls away, none.
+  const sticks = els.bar && window.getComputedStyle?.(els.bar)?.position === 'sticky';
+  session.stage.showNow({ jump: true, cover: sticks ? els.bar.offsetHeight : 0 });
 }
 
 /**
@@ -475,7 +515,7 @@ function momentOf(model, stage, id, lens) {
   const lot = model.lot(light.lot);
   const script = stage.scriptOf(light.lot, lens);
   if (lot === null || script === null) return null;
-  return { lot: light.lot, ...linkTarget(lot, script, light) };
+  return { lot: light.lot, ...linkTarget(lot, script, light, { lens }) };
 }
 
 // --------------------------------------------------------------------------- starting
@@ -509,7 +549,7 @@ function start(model, { honourHash, localFile }) {
     model,
     stage,
     lotList,
-    views: mountViews(doc, els.views, model, { recapAvailable: plan.segments.length > 0 }),
+    views: mountViews(doc, els.views, model, { recapAvailable: plan.segments.length > 0, onChoose: () => foldBar(true) }),
     ctx,
     visited: new Set(),
     recap: { plan, ctx: recapCtx, bar: mountRecapBar(doc, els.recapBar, model, plan) },
@@ -532,6 +572,8 @@ function start(model, { honourHash, localFile }) {
   showNight(model);
   els.app.hidden = false;
   els.controls.hidden = false;
+  els.more.hidden = false;
+  foldBar(true);
   els.views.hidden = false;
   // The address is made canonical: the part that opens, the moment that was asked for, or the lot.
   let canonical = formatHash(nightId, state.lot);
@@ -551,6 +593,7 @@ function start(model, { honourHash, localFile }) {
     hidePanel();
   }
   refresh(null);
+  if (moment !== null && opening === 'lots') showMoment();
   if (isMoving(state)) frames.start();
   if (opening !== 'lots') setView(opening);
 }

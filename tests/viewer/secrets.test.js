@@ -12,11 +12,11 @@ import test from 'node:test';
 import * as english from '../../viewer/anim/english.js';
 import * as envelopes from '../../viewer/anim/envelopes.js';
 import { animationFor } from '../../viewer/anim/index.js';
-import { isSealedFormat } from '../../viewer/lib/format.js';
+import { isSealedFormat, MUTED_REASON } from '../../viewer/lib/format.js';
 import { linkTarget } from '../../viewer/lib/highlights.js';
 import { namesLot, wholeThought } from '../../viewer/lib/lens.js';
 import { glancesOf } from '../../viewer/lib/lines.js';
-import { indexReplay, MUTED_REASON } from '../../viewer/lib/replay.js';
+import { indexReplay } from '../../viewer/lib/replay.js';
 import { sameMoment } from '../../viewer/lib/script.js';
 import { STR } from '../../viewer/lib/strings.js';
 import { mindSeats } from '../../viewer/ui/mind.js';
@@ -230,6 +230,51 @@ test('a reading of a purse that missed is linked at the hammer, with the panel o
     }
   }
   assert.ok(misses > 10, `${misses} misses`);
+});
+
+test('a broken pledge, and a shill that bought its own lot, are linked at the bid of that seat, with the panel on the bids', () => {
+  let envelopesAt = 0;
+  let bars = 0;
+  let pledges = 0;
+  for (const [file, model] of published) {
+    const { root, stage } = build(model);
+    for (const light of model.highlights.filter((h) => h.category === 'backstab' || h.category === 'shill_stuck')) {
+      const lot = model.lot(light.lot);
+      stage.render(lot.lot, true);
+      const script = stage.scriptOf(lot.lot, true);
+      const { t, seat } = linkTarget(lot, script, light);
+      const where = `${file} highlight ${light.id}`;
+      assert.equal(seat, light.seats[0], where);
+      stage.update(t, { mind: seat });
+      const panel = one(root, '.now');
+      assert.equal(panel.getAttribute('data-phase'), 'bid', where);
+      if (isSealedFormat(lot.format)) {
+        envelopesAt += 1;
+        assert.equal(text(one(panel, '.now-who .seat-no')), String(seat), where);
+        assert.ok(one(root, `.bids .env[data-seat="${seat}"]`).classList.contains('is-opening'), where);
+      } else {
+        // The bar begins the climb to the last price, and the seat wins when it has played out.
+        bars += 1;
+        assert.equal(lot.format, 'english', where);
+        assert.equal(lot.hammer.winner, seat, where);
+        const last = english.layout(lot, { rest: glancesOf(model, lot) }).stops.at(-1);
+        const figure = () => text(one(root, '.eng-price-num'));
+        assert.ok(last.price > last.from, where);
+        assert.equal(figure(), String(last.from), where);
+        assert.ok(one(root, `.eng-chip[data-seat="${seat}"]`).classList.contains('is-in'), where);
+        stage.update(t + english.climbSeconds(last.price - last.from) + 0.001);
+        assert.equal(figure(), String(last.price), where);
+        stage.update(script.hammerAt + 0.001);
+        assert.ok(one(root, `.eng-chip[data-seat="${seat}"]`).classList.contains('is-won'), where);
+        stage.update(t, { mind: seat });
+      }
+      if (light.category === 'backstab') {
+        pledges += 1;
+        assert.deepEqual(all(panel, '.now-item.is-current .pledge-broken').map(text), [STR.stage.broken], where);
+      }
+    }
+  }
+  assert.ok(envelopesAt > 8 && bars > 2 && pledges > 4, `${envelopesAt} envelopes, ${bars} bars, ${pledges} pledges`);
 });
 
 test('switching the lens keeps the moment of the lot, save in the line of the host', () => {

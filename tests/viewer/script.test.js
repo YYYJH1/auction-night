@@ -244,7 +244,7 @@ test('without a reading the script is the one of the three-minute version, field
     push('tail', BEATS.tail);
     for (const options of [undefined, {}, { reading: null, afterHammer: null }]) {
       const { stopAt, resumeAt, ...rest } = buildScript(lot, bidSeconds, hammer, options);
-      assert.deepEqual(rest, { beats, duration: at, askAt: null, bidStart, bidSeconds, hostStart, hasHost: Boolean(lot.host), hammerAt: bidStart + hammer, quietAt: null });
+      assert.deepEqual(rest, { beats, duration: at, askAt: null, bidStart, bidSeconds, hostStart, hasHost: Boolean(lot.host), hammerAt: bidStart + hammer, quietAt: null, turnAt: {} });
       assert.equal(resumeAt, hostStart);
       near(stopAt, bidStart + hammer + 0.02);
     }
@@ -270,6 +270,24 @@ test('the stretch with nothing new after the hammer, from where playback goes ov
     const quiet = 3 + i * 0.01;
     const odd = buildScript({ talk: [{ seat: 1, text: 'a'.repeat(i) }], host: 'h' }, 10, 4, { reading: { lines: [i], host: 1 }, quiet });
     assert.ok(odd.quietAt === null || odd.quietAt - odd.bidStart >= quiet, `${quiet}`);
+  }
+});
+
+test('the moment the bid of each seat comes up, on the clock of the lot', () => {
+  const script = buildScript(lines, 10, 4, { reading: withLens, turns: { 1: 0, 2: 2.5, 3: 10, 4: 99, 5: -1 } });
+  near(script.turnAt[1], script.bidStart);
+  near(script.turnAt[2], script.bidStart + 2.5);
+  near(script.turnAt[3], script.bidStart + 10);
+  near(script.turnAt[4], script.bidStart + 10, 'never past the bids');
+  near(script.turnAt[5], script.bidStart, 'never before them');
+  assert.deepEqual(Object.keys(script.turnAt), ['1', '2', '3', '4', '5']);
+  for (const turns of [undefined, null, {}]) assert.deepEqual(buildScript(lines, 10, 4, { reading: withLens, turns }).turnAt, {});
+  assert.deepEqual(buildScript(lines, 10, 4).turnAt, {});
+  // A sum that rounds down would leave the animation short of the moment it was given.
+  for (let i = 0; i < 400; i += 1) {
+    const turn = 3 + i * 0.01;
+    const odd = buildScript({ talk: [{ seat: 1, text: 'a'.repeat(i) }], host: 'h' }, 10, 4, { reading: { lines: [i], host: 1 }, turns: { 1: turn } });
+    assert.ok(odd.turnAt[1] - odd.bidStart >= turn, `${turn}`);
   }
 });
 

@@ -37,10 +37,11 @@
 // ctx: {nightId, lotNos, durationOf(lot, lens), momentOf(id, lens), scriptOf(lot, lens), reducedMotion, guessLot}
 //   lotNos     the lots that were played, ascending
 //   momentOf   optional: {lot, t, seat} where the link of the highlight with that id lands, or
-//              null; seat (or nothing) is the seat whose private writings the link is about. A
-//              highlight is a moment of a lot, and the address #/n/<night>/moment/<id> goes to
-//              it. A click on a highlight is a link, so it reaches the reducer as a change of
-//              address ('hash'). Going to a moment plays from there, unless reducedMotion is set
+//              null; seat (or nothing) is the seat that the link is about, whose private writings
+//              the panel puts up first once the hammer has fallen. A highlight is a moment of a
+//              lot, and the address #/n/<night>/moment/<id> goes to it. A click on a highlight is
+//              a link, so it reaches the reducer as a change of address ('hash'). Going to a
+//              moment plays from there, unless reducedMotion is set
 //   scriptOf   optional: the script of a lot (lib/script.js) with that lens, or null. Without it
 //              there are no holds, the lens does not move the time, and 'line', 'bet', 'mind' and
 //              'spoil' of a lot do nothing; the three-minute version is played this way

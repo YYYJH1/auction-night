@@ -7,13 +7,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
+import { layout as englishLayout } from '../../viewer/anim/english.js';
 import { envelopeOrder, layout } from '../../viewer/anim/envelopes.js';
 import { cardsLine, lensFor } from '../../viewer/lib/lens.js';
 import { glancesOf } from '../../viewer/lib/lines.js';
 import { STR } from '../../viewer/lib/strings.js';
 import { createStage } from '../../viewer/ui/stage.js';
 import { FakeDocument } from './fake_dom.js';
-import { CLOCKS, fixture, indexModel, loadNight, MOCK, modelOf, SEALED, VIEWER } from './helpers.js';
+import { CLOCKS, fixture, indexModel, loadNight, MOCK, modelOf, NIGHTS, SEALED, VIEWER } from './helpers.js';
 
 const sealed = modelOf(SEALED);
 const demo = indexModel(loadNight('docs/demo/trial-d01-r1.json'));
@@ -284,6 +285,106 @@ test('an English lot shows the opening price until a seat leaves, then the seat 
   assert.ok(opening > 0 && exits > 0);
 });
 
+test('while an English lot is bid, the line over the words gives the price of the bar, with and without motion', () => {
+  const words = new Set();
+  let lots = 0;
+  let moments = 0;
+  for (const path of NIGHTS) {
+    const model = indexModel(loadNight(path));
+    for (const lot of model.lots.filter((l) => l.format === 'english')) {
+      lots += 1;
+      const { start } = englishLayout(lot);
+      for (const reduceMotion of [false, true]) {
+        const { root, stage } = build(model, { reduceMotion });
+        stage.render(lot.lot, true);
+        const script = stage.scriptOf(lot.lot);
+        const line = one(root, '.now-price');
+        const [word, num, bar] = [one(line, 'span'), one(line, 'strong'), one(root, '.eng-price-num')];
+        assert.equal(line.localName, 'p');
+        assert.ok(!line.hasAttribute('aria-live'), 'the bar below says it to a screen reader');
+        for (let i = 0; i < 120; i += 1) {
+          stage.update(script.bidStart + ((script.hammerAt - script.bidStart) * i) / 120);
+          const where = `${model.night.id} lot ${lot.lot} at step ${i}${reduceMotion ? ', reduced motion' : ''}`;
+          assert.equal(panel(root).getAttribute('data-phase'), 'bid', where);
+          assert.ok(!pending(line), where);
+          assert.equal(text(num), text(bar), where);
+          assert.equal(text(word), Number(text(num)) === start ? STR.now.opening : STR.now.rising, where);
+          assert.deepEqual(parts(root).slice(0, 2), ['now-head', 'now-price'], `${where}: over the words`);
+          words.add(text(word));
+          moments += 1;
+        }
+      }
+    }
+  }
+  assert.equal(lots, 14, 'two English lots in each of the seven nights');
+  assert.ok(moments > 3000, `${moments} moments`);
+  assert.deepEqual([...words].sort(), [STR.now.opening, STR.now.rising].sort());
+});
+
+test('the price line is up only during the bids, it is left empty outside them, and no other format has it', () => {
+  for (const path of NIGHTS) {
+    const model = indexModel(loadNight(path));
+    const { root, stage } = build(model);
+    for (const lot of model.lots) {
+      stage.render(lot.lot, true);
+      if (lot.format !== 'english') {
+        assert.equal(all(root, '.now-price').length, 0, `lot ${lot.lot} is ${lot.format}`);
+        continue;
+      }
+      const script = stage.scriptOf(lot.lot);
+      const line = one(root, '.now-price');
+      const absent = (t, what) => {
+        stage.update(t);
+        assert.ok(pending(line), `${model.night.id} lot ${lot.lot} ${what} at ${t}`);
+        assert.equal(text(line).trim(), '', `${model.night.id} lot ${lot.lot} ${what} at ${t}`);
+      };
+      absent(0, 'on the card');
+      for (const beat of talkBeats(script)) absent(beat.start, 'in the talk');
+      assert.notEqual(script.askAt, null, 'the lot asks who takes it');
+      absent(script.askAt, 'in the asking');
+      absent(script.hammerAt, 'at the hammer');
+      absent(script.duration, 'at the end');
+      stage.update(script.bidStart + 1);
+      assert.ok(!pending(line), 'and back in the bids');
+      absent(talkBeats(script)[0].start, 'dragged back');
+    }
+  }
+});
+
+test('the three-minute version has the price line too', () => {
+  const lot = demo.lots.find((l) => l.format === 'english');
+  const { root, stage } = build(demo);
+  stage.render(lot.lot, true, { recap: true });
+  const script = stage.recapScriptOf(lot.lot);
+  const line = one(root, '.now-price');
+  stage.update(script.bidStart);
+  assert.equal(text(line), `${STR.now.opening} ${englishLayout(lot).start}`);
+  stage.update(script.hammerAt - 0.001);
+  assert.equal(text(line), `${STR.now.rising} ${text(one(root, '.eng-price-num'))}`);
+  stage.update(script.duration);
+  assert.ok(pending(line));
+});
+
+test('the price line keeps one height on one row, with its figure in figures of one width', () => {
+  const css = readFileSync(`${VIEWER}style.css`, 'utf8');
+  const rule = /\n\.now-price \{([^}]*)\}/.exec(css)?.[1] ?? '';
+  assert.match(rule, /line-height: 32px;/);
+  assert.match(rule, /white-space: nowrap;/);
+  assert.match(/\n\.now-price strong \{([^}]*)\}/.exec(css)?.[1] ?? '', /font-variant-numeric: tabular-nums;/);
+});
+
+test('on a narrow screen the head of an English lot keeps two rows through the bids, so the price does not move', () => {
+  const css = readFileSync(`${VIEWER}style.css`, 'utf8');
+  const narrow = /@media \(max-width: 560px\) \{\s*\.now\.has-price\[data-phase='bid'\] \.now-head \{\s*min-height: 56px;/;
+  assert.match(css, narrow);
+  const { root, stage } = build(demo);
+  for (const lot of demo.lots) {
+    stage.render(lot.lot, true);
+    assert.equal(panel(root).classList.contains('has-price'), lot.format === 'english', `lot ${lot.lot}`);
+    assert.ok(panel(root).classList.contains('has-bet'), 'and the room of the asking stays as it was');
+  }
+});
+
 test('a bid the budget held down, and no bid at all, are told under the lens only', () => {
   // One seat without a bid at a time: two or more bids of nothing open together, and then the
   // panel is on no single one of them.
@@ -519,7 +620,8 @@ test('the first lot that stops explains the stop, and only that one', () => {
   stage.update(stage.durationOf(1));
   assert.ok(pending(one(root, '.now-note')), 'nothing to explain without a stop');
   assert.equal(stopAt(2), true);
-  assert.equal(text(one(root, '.now-note')), STR.now.note);
+  // Both ways to the switch are written, and the style sheet shows the one that the window has.
+  assert.deepEqual(one(root, '.now-note').childNodes.map((span) => [span.className, text(span)]), [['wide-only', STR.now.note], ['phone-only', STR.now.notePhone]]);
   assert.equal(stopAt(3), false);
   assert.equal(stopAt(1), false);
   assert.equal(stopAt(2), true, 'back on the lot that was explained');

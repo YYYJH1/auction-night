@@ -11,7 +11,7 @@ import { linkTarget } from '../../viewer/lib/highlights.js';
 import { STR } from '../../viewer/lib/strings.js';
 import { createStage } from '../../viewer/ui/stage.js';
 import { launch, STAGE_PARTS, withPage } from './app_harness.js';
-import { attributeValues, FakeDocument, serialize, tagNames } from './fake_dom.js';
+import { attributeValues, FakeDocument, FakeElement, serialize, tagNames } from './fake_dom.js';
 import { CLOCKS, fixture, loadFixture, modelOf, PAYLOADS, poison, SEALED, twelveLotReplay, VIEWER } from './helpers.js';
 
 const NIGHT = 'fixture-sealed-0001';
@@ -74,6 +74,22 @@ test('the page measures its top bar, so that the column of lots sticks below it 
     assert.equal(page.rootStyle('--topbar-h'), '58px');
   }));
 
+test('before it scrolls to the moment of a link the page measures the bar, which may just have grown', () =>
+  withPage(loaded({ barHeight: 58 }), async (page) => {
+    const heights = [];
+    FakeElement.prototype.scrollIntoView = function scrollIntoView() {
+      heights.push(page.rootStyle('--topbar-h'));
+    };
+    try {
+      // The controls of the lot make the bar higher, and the observer has not told of it yet.
+      page.el('topbar').offsetHeight = 87;
+      page.navigate(momentHash(7));
+      assert.deepEqual(heights, ['87px']);
+    } finally {
+      delete FakeElement.prototype.scrollIntoView;
+    }
+  }));
+
 test('in a browser that cannot watch the size of an element the style sheet keeps its own height for the bar', () =>
   withPage(loaded(), async (page) => {
     assert.equal(page.rootStyle('--topbar-h'), '');
@@ -102,6 +118,125 @@ test('the link to the lots follows the lot that is playing', () =>
     assert.equal(links(page).lots.getAttribute('href'), lotHash(3));
     page.navigate(pageHash('awards'));
     assert.equal(links(page).lots.getAttribute('href'), lotHash(3), 'and keeps it while another part is on show');
+  }));
+
+// ----------------------------------------------------------------------- the bar of a phone
+
+const bar = (page) => page.el('topbar');
+const more = (page) => page.el('more');
+const isFolded = (page) => bar(page).classList.contains('is-folded');
+const expanded = (page) => more(page).getAttribute('aria-expanded');
+const state = (page) => [isFolded(page), expanded(page)];
+const FOLDED = [true, 'false'];
+const UNFOLDED = [false, 'true'];
+
+test('the button for the rest of the bar comes with a night, and the bar is folded to begin with', () =>
+  withPage({}, async (page) => {
+    assert.equal(more(page).hidden, true, 'there is nothing to unfold yet');
+    assert.equal(isFolded(page), false);
+    await page.chooseFile(file(sealedText));
+    assert.equal(more(page).hidden, false);
+    assert.equal(more(page).textContent, STR.controls.more);
+    assert.deepEqual(state(page), FOLDED);
+  }));
+
+test('the button unfolds the bar and folds it again', () =>
+  withPage(loaded(), async (page) => {
+    page.click('more');
+    assert.deepEqual(state(page), UNFOLDED);
+    page.click('more');
+    assert.deepEqual(state(page), FOLDED);
+  }));
+
+test('what is done to the night on show leaves the bar unfolded', () =>
+  withPage(loaded(), async (page) => {
+    page.click('more');
+    for (const id of ['btn-play', 'btn-next', 'btn-prev', 'lens', 'halt']) {
+      page.click(id);
+      assert.deepEqual(state(page), UNFOLDED, id);
+    }
+    page.clickSpeed(2);
+    page.el('scrub').value = '400';
+    page.el('scrub').dispatch('input');
+    page.press(' ');
+    page.press('ArrowRight');
+    page.run(1);
+    assert.deepEqual(state(page), UNFOLDED);
+  }));
+
+test('the bar folds when the page follows the address to a part, a lot or a highlight, and when a night is opened', () =>
+  withPage(loaded(), async (page) => {
+    for (const hash of [pageHash('recap'), pageHash('highlights'), pageHash('awards'), pageHash('review'), lotHash(3), momentHash(1)]) {
+      page.click('more');
+      assert.deepEqual(state(page), UNFOLDED);
+      page.navigate(hash);
+      assert.deepEqual(state(page), FOLDED, hash);
+    }
+    page.click('more');
+    page.back();
+    assert.deepEqual(state(page), FOLDED, 'the back button');
+    page.click('more');
+    await page.chooseFile(file(sealedText));
+    assert.deepEqual(state(page), FOLDED, 'another file');
+  }));
+
+test('the link of the part on show folds the bar, although the address stays as it is', () =>
+  withPage(loaded(), async (page) => {
+    for (const view of ['lots', 'awards']) {
+      if (view !== 'lots') page.navigate(pageHash(view));
+      page.click('more');
+      const before = page.hash;
+      links(page)[view].dispatch('click');
+      assert.deepEqual(state(page), FOLDED, view);
+      assert.equal(page.hash, before);
+    }
+  }));
+
+test('a link of a part that is switched off leads nowhere and leaves the bar as it is', () => {
+  const raw = fixture(SEALED);
+  delete raw.highlights;
+  return withPage(loaded({ fetchImpl: okResponse(JSON.stringify(raw)) }), async (page) => {
+    page.click('more');
+    links(page).recap.dispatch('click');
+    assert.deepEqual(state(page), UNFOLDED);
+  });
+});
+
+test('when the bar folds away the control that the keyboard is on, the keyboard goes on from the button', () =>
+  withPage(loaded(), async (page) => {
+    const focused = [];
+    more(page).focus = () => focused.push('more');
+    const awardsLink = links(page).awards;
+    const play = page.el('btn-play');
+    const lot = page.el('lot-list').querySelector('a.lot-link');
+    // Where the browser draws an element it gives an offsetParent, and none where it does not.
+    bar(page).contains = (el) => el === awardsLink || el === play || el === more(page);
+    awardsLink.offsetParent = null;
+    play.offsetParent = bar(page);
+    more(page).offsetParent = bar(page);
+    lot.offsetParent = null;
+    const foldFrom = (held, hash) => {
+      page.click('more');
+      page.doc.activeElement = held;
+      page.navigate(hash);
+      assert.deepEqual(state(page), FOLDED);
+    };
+    foldFrom(play, lotHash(2));
+    assert.deepEqual(focused, [], 'a control that stays keeps the keyboard');
+    foldFrom(lot, lotHash(3));
+    assert.deepEqual(focused, [], 'what is outside the bar is none of its business');
+    foldFrom(more(page), lotHash(4));
+    assert.deepEqual(focused, []);
+    foldFrom(awardsLink, pageHash('awards'));
+    assert.deepEqual(focused, ['more']);
+    focused.length = 0;
+    page.click('more');
+    page.doc.activeElement = awardsLink;
+    page.click('more');
+    assert.deepEqual(focused, ['more'], 'the button folds by the same rule');
+    page.doc.activeElement = awardsLink;
+    page.click('more');
+    assert.deepEqual(focused, ['more'], 'unfolding puts nothing away');
   }));
 
 // -------------------------------------------------------------------------- the awards
@@ -195,6 +330,7 @@ test('the highlights are folded until the night has been watched, or the reader 
     assert.equal(page.el('page').querySelectorAll('.gate').length, 1);
     assert.equal(lights(page).length, 0);
     assert.ok(!page.text('page').includes('托儿把指南针'), 'no sentence of the night is in the page');
+    assert.ok(!page.text('page').includes('想让别人至少花'), 'nor the one that the page writes itself');
     page.el('page').querySelector('button.gate-open').dispatch('click');
     assert.equal(lights(page).length, 7);
     assert.equal(page.el('page').querySelectorAll('.gate').length, 0);
@@ -264,7 +400,7 @@ test('the address of a highlight opens its lot at the moment where it begins, an
     assert.ok(seconds(page.text('time')) >= seconds(clock(startOf(7))));
   }));
 
-test('a moment that opens in the talk begins at a line, one with the lot at the start, a missed reading at the hammer', () =>
+test('a moment that opens in the talk begins at a line, one with the lot at the start, a missed reading at the hammer, a shill where its bid comes up', () =>
   withPage(loaded(), async (page) => {
     page.navigate(momentHash(4));
     assert.equal(page.currentLot(), '2');
@@ -273,6 +409,11 @@ test('a moment that opens in the talk begins at a line, one with the lot at the 
     assert.equal(timeOf(page), clock(line.start));
     page.navigate(momentHash(3));
     assert.equal(page.currentLot(), '2');
+    const turn = paced.scriptOf(2).turnAt[2];
+    assert.equal(startOf(3), turn, 'a shill that bought its own lot is linked to where its envelope opens');
+    assert.equal(timeOf(page), clock(turn));
+    page.navigate(momentHash(5));
+    assert.equal(page.currentLot(), '3');
     assert.equal(timeOf(page), '0:00', 'a highlight of the whole lot begins at its start');
     page.navigate(momentHash(2));
     assert.equal(page.currentLot(), '1');
@@ -283,6 +424,17 @@ test('a moment that opens in the talk begins at a line, one with the lot at the 
     assert.equal(mind.querySelector('.mind-speaker .seat-no').textContent, '2', 'the panel shows the seat that read it');
     const { target, guess, truth } = sealed.guess(1, 2);
     assert.ok(mind.textContent.includes(STR.lens.reading(target, `「${sealed.codename(target)}」`, guess, truth)));
+  }));
+
+test('with the lens off the link to a shill stops where the bids begin, as the page does not say who it is', () =>
+  withPage(loaded(), async (page) => {
+    page.click('lens');
+    page.navigate(momentHash(3));
+    assert.equal(page.currentLot(), '2');
+    const script = paced.scriptOf(2, false);
+    assert.notEqual(clock(script.bidStart), clock(paced.scriptOf(2).turnAt[2]));
+    assert.equal(timeOf(page), clock(script.bidStart));
+    assert.equal(page.el('lot-stage').querySelector('.env.is-opening'), null);
   }));
 
 test('a moment in the lot on show seeks inside it, and an unknown moment does nothing', () =>

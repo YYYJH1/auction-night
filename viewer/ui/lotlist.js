@@ -1,5 +1,6 @@
 // The left column: every announced lot. Played lots are links to their deep link, so the
-// browser's own back and forward buttons and "copy link address" just work.
+// browser's own back and forward buttons and "copy link address" just work. On a narrow page the
+// column is a strip that goes sideways, and a change of lot brings the lot on show to its middle.
 
 import { h, setAttr, toggle } from '../lib/dom.js';
 import { formatTitle } from '../lib/format.js';
@@ -33,6 +34,17 @@ export function mountLotList(doc, list, model) {
     entries.set(entry.lot, { item, link });
   }
 
+  /**
+   * On a narrow page the lots are a strip that goes sideways: bring the lot on show to its middle.
+   * Only the strip moves, never the window.
+   */
+  function centre(item) {
+    if (!(list.scrollWidth > list.clientWidth)) return;
+    list.scrollLeft = item.offsetLeft - list.offsetLeft - (list.clientWidth - item.offsetWidth) / 2;
+  }
+
+  let onShow = null; // the lot that was current when the list was last updated
+
   /** Mark the lot that is playing and the lots already seen. */
   function update(currentLot, visited) {
     for (const [lot, entry] of entries) {
@@ -40,6 +52,9 @@ export function mountLotList(doc, list, model) {
       toggle(entry.item, 'is-visited', visited.has(lot));
       setAttr(entry.link, 'aria-current', lot === currentLot ? 'step' : null);
     }
+    // A lot that is drawn again leaves the strip where the viewer put it.
+    if (currentLot !== onShow && entries.has(currentLot)) centre(entries.get(currentLot).item);
+    onShow = currentLot;
   }
 
   return { update };

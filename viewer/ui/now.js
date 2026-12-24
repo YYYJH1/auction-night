@@ -3,9 +3,11 @@
 // the bids as they are shown, each next to what that seat had said, and after the hammer the
 // result, then what one seat had planned for the lot and what it wrote in private for it
 // (ui/mind.js). When the envelopes of several bids of nothing open together, the panel names
-// those seats instead. The button that takes the page on stays in the same place at the top
-// right, so a viewer can click through without moving. It is there on the lot card too, which can
-// take a while to read. The word on a line of a pledge made on the lot has a note (ui/note.js).
+// those seats instead. While the bids of an English lot are shown, a line over the words gives the
+// price that its bar has got to, as a phone has the bar below the screen. The button that takes
+// the page on stays in the same place at the top right, so a viewer can click through without
+// moving. It is there on the lot card too, which can take a while to read. The word on a line of
+// a pledge made on the lot has a note (ui/note.js).
 // Under the words of a seat, the pledges it made on earlier lots about this one stand as plain
 // lines, except in the three-minute version.
 //
@@ -32,15 +34,17 @@ import { renderVerdict } from './verdict.js';
 
 /**
  * Mount the panel of a lot under `parent`.
- * ctx: {model, lens, recap, asks, act, ui, notes}. `recap` is the three-minute version: it has no
- * buttons that take the page on, no host and nothing written in private, as it never stops and
- * keeps to what was said. `asks` says that this is the lot of the question. `act(action)` sends an
- * action of lib/state.js to the page and may be missing. `ui` outlives the lot and remembers the
- * lot whose stop was explained. `notes` are the notes of the lot (ui/note.js).
+ * ctx: {model, lens, recap, asks, act, ui, notes, reduceMotion}. `recap` is the three-minute
+ * version: it has no buttons that take the page on, no host and nothing written in private, as it
+ * never stops and keeps to what was said. `asks` says that this is the lot of the question.
+ * `act(action)` sends an action of lib/state.js to the page and may be missing. `ui` outlives the
+ * lot and remembers the lot whose stop was explained. `notes` are the notes of the lot
+ * (ui/note.js). With `reduceMotion` the price of an English lot jumps from stop to stop, as the
+ * bar below the panel does.
  * Returns {root, update, destroy}.
  */
 export function mountNow(doc, parent, lot, ctx) {
-  const { model, lens, recap = false, asks = false, act, ui = {}, notes } = ctx;
+  const { model, lens, recap = false, asks = false, act, ui = {}, notes, reduceMotion = false } = ctx;
   const lines = linesOf(model, lot);
   const quoted = (seat) => `「${model.codename(seat)}」`;
   const button = (className, action, label) => {
@@ -101,8 +105,14 @@ export function mountNow(doc, parent, lot, ctx) {
   const zeros = h(doc, 'li', { class: 'now-zeros is-pending' });
   const list = h(doc, 'ol', { class: 'now-lines' }, items.map((item) => item.el), zeros);
   const mine = h(doc, 'p', { class: 'now-mine is-pending' });
+  // The price of an English lot: the word for where the bar is, and the figure.
+  const english = lot.format === 'english';
+  const priceWord = english ? h(doc, 'span') : null;
+  const priceNum = english ? h(doc, 'strong') : null;
+  const price = english ? h(doc, 'p', { class: 'now-price is-pending' }, priceWord, ' ', priceNum) : null;
 
-  const root = h(doc, 'section', { class: recap ? 'now' : 'now has-bet', 'aria-label': STR.now.label, 'data-phase': 'card' }, head, list, mine);
+  const classes = `${recap ? 'now' : 'now has-bet'}${english ? ' has-price' : ''}`;
+  const root = h(doc, 'section', { class: classes, 'aria-label': STR.now.label, 'data-phase': 'card' }, head, price, list, mine);
   // The three-minute version asks nothing.
   const bet = recap ? null : mountBet(doc, root, lot, { model, lens, act });
   const ask = asks ? mountGuess(doc, root, lot, { model, act }) : null;
@@ -113,7 +123,10 @@ export function mountNow(doc, parent, lot, ctx) {
   const facts = h(doc, 'div', { class: 'now-facts is-pending' });
   // Filled when the hammer has fallen: before, not even the classes of its lines may show.
   const result = h(doc, 'ul', { class: 'now-result is-pending' });
-  const note = recap ? null : h(doc, 'p', { class: 'now-note is-pending' }, STR.now.note);
+  // The switch that the note names stands elsewhere on a phone: the style sheet shows one of the two.
+  const note = recap
+    ? null
+    : h(doc, 'p', { class: 'now-note is-pending' }, h(doc, 'span', { class: 'wide-only' }, STR.now.note), h(doc, 'span', { class: 'phone-only' }, STR.now.notePhone));
   const hammer = h(doc, 'div', { class: 'now-hammer is-pending' }, h(doc, 'div', { class: 'now-outcome' }, verdictBox, facts, result, note));
   const mind = recap || !lens ? null : mountMind(doc, hammer, lot, { model, act, notes });
   if (mind !== null) toggle(hammer, 'is-split', true);
@@ -296,6 +309,14 @@ export function mountNow(doc, parent, lot, ctx) {
       tally = total > 0 ? STR.bet.tally(hits, total) : '';
     }
     fill(count, tally);
+    if (price !== null) {
+      // The figure of the bar, which jumps from stop to stop with reduced motion. Outside the bids
+      // the line is emptied, so that no figure is left behind when the time is taken back.
+      const at = phase !== 'bid' ? null : reduceMotion ? frame.settled : frame.price;
+      setText(priceWord, at === null ? '' : at === frame.start ? STR.now.opening : STR.now.rising);
+      setText(priceNum, at === null ? '' : at);
+      toggle(price, 'is-pending', at === null);
+    }
     if (next !== null) {
       // What the talk leads to: a question while one is open, else the bids.
       const asking = (ask !== null && guess?.status === 'open') || (askAt !== null && shown[lot.lot] === undefined);

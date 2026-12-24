@@ -4,7 +4,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { missionNews } from '../../viewer/lib/missions.js';
+import { highlightsFor } from '../../viewer/lib/highlights.js';
+import { missionNews, shillFacts } from '../../viewer/lib/missions.js';
 import { indexReplay } from '../../viewer/lib/replay.js';
 import { STR } from '../../viewer/lib/strings.js';
 import { CLOCKS, fixture, loadNight, MOCK, modelOf, NIGHTS, SEALED } from './helpers.js';
@@ -68,4 +69,111 @@ test('the news of every night comes out as whole sentences', () => {
       assert.doesNotMatch(words, /undefined|null|NaN|\?/, words);
     }
   }
+});
+
+/** The highlight with that id as the list of a page that has the lens on shows it. */
+const shownAs = (model, id) => highlightsFor(model, { lens: true }).items.find((item) => item.id === id).text;
+
+test('the highlight of a shill that bought its own lot says what the seat and the others bid, by the figures of the replay', () => {
+  let count = 0;
+  const ways = new Set();
+  for (const path of NIGHTS) {
+    const raw = loadNight(path);
+    const model = indexReplay(loadNight(path));
+    for (const light of raw.highlights.filter((h) => h.category === 'shill_stuck')) {
+      const where = `${path} highlight ${light.id}`;
+      const [seat] = light.seats;
+      const mission = raw.reveal.missions.find((m) => m.kind === 'shill' && m.seat === seat);
+      const entry = raw.timeline.find((t) => t.lot === light.lot);
+      const { bids, price, winner } = entry.hammer;
+      assert.equal(winner, seat, where);
+      // With envelopes the replay has every bid; on the bar, the prices at which the seats left.
+      const way = bids !== null ? 'sealed' : 'english';
+      const others =
+        way === 'sealed'
+          ? Object.keys(bids).filter((key) => Number(key) !== seat).map((key) => bids[key])
+          : entry.dropouts.filter((d) => d.participated !== false).map((d) => d.price);
+      const rival = others.length > 0 && Math.max(...others) > 0 ? Math.max(...others) : null;
+      const own = way === 'sealed' ? bids[seat] : null;
+      const threshold = mission.threshold_price;
+      assert.deepEqual(shillFacts(model, model.lot(light.lot), seat), { seat, lot: light.lot, threshold, price, way, own, rival }, where);
+
+      const { codename } = raw.seats.find((s) => s.seat === seat);
+      const middle = way === 'sealed' ? `自己出了 ${own}，别人最高出 ${rival}` : `自己一直没退，别人最高跟到 ${rival}`;
+      const sentence = `托儿 ${seat} 号${codename}想让别人至少花 ${threshold} 买下第 ${light.lot} 件，${middle}，结果 ${price} 成交，砸在自己手里。`;
+      assert.equal(shownAs(model, light.id), sentence, where);
+      assert.ok(light.text.includes('抬到') && !sentence.includes('抬到'), where);
+      ways.add(way);
+      count += 1;
+    }
+  }
+  assert.equal(count, 8);
+  assert.equal(ways.size, 2);
+});
+
+test('the highlight of a shill keeps the recorded sentence when the replay does not bear out the page', () => {
+  const recorded = fixture(SEALED).highlights.find((h) => h.id === 3).text;
+  const changed = (change) => {
+    const raw = fixture(SEALED);
+    change(raw);
+    const model = indexReplay(raw);
+    assert.equal(shillFacts(model, model.lot(2), 2), null);
+    return shownAs(model, 3);
+  };
+  assert.equal(changed((raw) => (raw.reveal.missions = [])), recorded, 'no record of the mission');
+  assert.equal(changed((raw) => Object.assign(raw.timeline[1].hammer, { winner: 3, payments: { 3: 158 } })), recorded, 'the lot went to another seat');
+  assert.equal(changed((raw) => (raw.reveal.missions.find((m) => m.seat === 2).threshold_price = null)), recorded, 'no threshold');
+  assert.equal(changed((raw) => (raw.reveal.missions.find((m) => m.seat === 2).target_lot = 1)), recorded, 'the mission is about another lot');
+});
+
+test('the sentence of a shill says it when the others bid nothing, and leaves the figures out where there are none', () => {
+  const sealed = fixture(SEALED);
+  const bids = sealed.timeline[1].hammer.bids;
+  for (const seat of Object.keys(bids)) if (seat !== '2') bids[seat] = 0;
+  const alone = indexReplay(sealed);
+  assert.equal(shillFacts(alone, alone.lot(2), 2).rival, null);
+  assert.equal(shownAs(alone, 3), '托儿 2 号阿铁想让别人至少花 190 买下第 2 件，自己出了 165，别人都没出价，结果 158 成交，砸在自己手里。');
+
+  const bar = modelOf(CLOCKS);
+  assert.equal(shillFacts(bar, bar.lot(1), 3).rival, 165);
+  assert.equal(
+    shownAs(bar, 1),
+    `托儿 3 号${bar.codename(3)}想让别人至少花 190 买下第 1 件，自己一直没退，别人最高跟到 165，结果 165 成交，砸在自己手里。`,
+  );
+  const empty = fixture(CLOCKS);
+  empty.timeline[0].dropouts = [];
+  const quiet = indexReplay(empty);
+  assert.equal(shillFacts(quiet, quiet.lot(1), 3).rival, null);
+  assert.ok(shownAs(quiet, 1).includes('自己一直没退，别人都没参加，结果'));
+
+  // On the Dutch clock the replay says nothing of the others, and so neither does the page.
+  const dutch = fixture(CLOCKS);
+  Object.assign(dutch.timeline[1].hammer, { winner: 3, payments: { 3: 280 } });
+  dutch.reveal.missions.find((m) => m.seat === 3).target_lot = 2;
+  dutch.highlights.find((h) => h.id === 1).lot = 2;
+  const clock = indexReplay(dutch);
+  assert.deepEqual(shillFacts(clock, clock.lot(2), 3), { seat: 3, lot: 2, threshold: 190, price: 280, way: 'other', own: null, rival: null });
+  assert.equal(shownAs(clock, 1), `托儿 3 号${clock.codename(3)}想让别人至少花 190 买下第 2 件，结果 280 成交，砸在自己手里。`);
+});
+
+test('a shill whose own envelope the replay lacks gets the sentence without the figures of the bids', () => {
+  let count = 0;
+  for (const path of NIGHTS) {
+    const raw = loadNight(path);
+    for (const light of raw.highlights.filter((h) => h.category === 'shill_stuck')) {
+      const [seat] = light.seats;
+      const { hammer } = raw.timeline.find((t) => t.lot === light.lot);
+      if (hammer.bids === null) continue;
+      delete hammer.bids[seat];
+      const model = indexReplay(raw);
+      const where = `${path} highlight ${light.id}`;
+      const facts = shillFacts(model, model.lot(light.lot), seat);
+      assert.deepEqual([facts.way, facts.own, facts.rival], ['other', null, null], where);
+      const sentence = shownAs(model, light.id);
+      assert.equal(sentence, `托儿 ${seat} 号${model.codename(seat)}想让别人至少花 ${facts.threshold} 买下第 ${light.lot} 件，结果 ${hammer.price} 成交，砸在自己手里。`, where);
+      assert.ok(!sentence.includes('null') && !sentence.includes('undefined'), where);
+      count += 1;
+    }
+  }
+  assert.equal(count, 5);
 });

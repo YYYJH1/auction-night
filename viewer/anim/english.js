@@ -213,9 +213,25 @@ export function hammerAt(lot, rest) {
 }
 
 /**
+ * When the price of each seat begins to show, {seat: seconds into the animation}: for a seat that
+ * left, the start of the climb that ends with its leaving; for the winner, the start of the last
+ * climb before the hammer, or 0 when the bar does not climb; 0 for a seat that did not take part.
+ */
+export function turnsOf(lot, rest) {
+  const plan = layout(lot, { rest });
+  const turns = {};
+  for (const seat of plan.skips) turns[seat] = 0;
+  for (const stop of plan.stops) if (stop.kind === 'exit') turns[stop.seat] = stop.t0;
+  const { winner } = verdictOf(lot);
+  if (winner !== null) turns[winner] = plan.stops.at(-1)?.t0 ?? 0;
+  return turns;
+}
+
+/**
  * The picture at time t. Fields:
  *   phase       'wait' | 'intro' | 'climb' | 'hold' | 'verdict' | 'done'
  *   price       the price on the bar now, whole coins; settled the price of the last stop reached
+ *   start       the price the bar begins at
  *   fill        price / top, 0..1; settledFill the same for settled (for reduced motion); both 0
  *               while the picture waits
  *   shown       how many exit marks have been reached; rowsShown how many log rows are due
@@ -277,6 +293,7 @@ export function frameAt(lot, t, ctx = {}) {
     phase,
     price,
     settled,
+    start: plan.start,
     fill: waiting ? 0 : price / plan.top,
     settledFill: waiting ? 0 : settled / plan.top,
     shown: exitsDone.length,

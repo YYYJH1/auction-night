@@ -1,4 +1,4 @@
-// Which animation plays which format. Each entry offers the same six things:
+// Which animation plays which format. Each entry offers the same seven things:
 //   duration(lot, rest)      length in seconds at normal speed
 //   hammerAt(lot, rest)      seconds into the animation at which the hammer falls
 //   afterHammer(lot, rest)   seconds into the animation at which the next new thing shows after
@@ -7,6 +7,9 @@
 //                            afterHammer, a stretch that playback jumps over: the envelopes have
 //                            one once the verdict has had its time; the others have none and give
 //                            their afterHammer
+//   turnsOf(lot, rest)       {seat: seconds}: the moment of the animation at which the price of
+//                            each seat begins to show; empty for the Dutch clock, which keeps the
+//                            prices until the hammer, and for a format without a picture
 //   frameAt(lot, t, ctx)     the picture at time t, a plain object (pure); ctx.rest is `rest`
 // `rest` ({seat: seconds}, optional) makes the sealed envelopes and the English bar rest on a
 // seat long enough to run over its line (envelopes.js, english.js); the others ignore it. With it
@@ -26,6 +29,9 @@ import { mountEnvelopes } from './envelopes_view.js';
 import * as summary from './summary.js';
 import { mountSummary } from './summary_view.js';
 
+// No price of a seat shows before the hammer.
+const noTurns = () => ({});
+
 const ENVELOPES = Object.freeze({
   id: 'envelopes',
   duration: envelopes.duration,
@@ -35,6 +41,7 @@ const ENVELOPES = Object.freeze({
     return plan.blind ? plan.revealAt : plan.total;
   },
   quietFrom: (lot, rest) => envelopes.hammerAt(lot, rest) + envelopes.TIMING.verdict,
+  turnsOf: envelopes.turnsOf,
   frameAt: envelopes.frameAt,
   mount: mountEnvelopes,
 });
@@ -45,6 +52,7 @@ const ENGLISH = Object.freeze({
   hammerAt: english.hammerAt,
   afterHammer: english.duration,
   quietFrom: english.duration,
+  turnsOf: english.turnsOf,
   frameAt: english.frameAt,
   mount: mountEnglish,
 });
@@ -55,6 +63,7 @@ const DUTCH = Object.freeze({
   hammerAt: dutch.hammerAt,
   afterHammer: dutch.duration,
   quietFrom: dutch.duration,
+  turnsOf: noTurns,
   frameAt: dutch.frameAt,
   mount: mountDutch,
 });
@@ -65,6 +74,7 @@ const SUMMARY = Object.freeze({
   hammerAt: summary.hammerAt,
   afterHammer: summary.duration,
   quietFrom: summary.duration,
+  turnsOf: noTurns,
   frameAt: summary.frameAt,
   mount: mountSummary,
 });

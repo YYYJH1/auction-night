@@ -99,7 +99,8 @@ test('with the lens every highlight shows its text, its seats and its lot', () =
     { id: first.id, category: first.category, label: first.label, score: first.score, lot: first.lot, lotName: first.lotName, jumpable: first.jumpable, held: first.held, seats: first.seats },
     { id: 3, category: 'shill_stuck', label: '托儿砸手里', score: 9, lot: 2, lotName: '永远指向昨天的指南针', jumpable: true, held: false, seats: [2] },
   );
-  assert.equal(first.text, '托儿把指南针砸在了自己手里，付 158，门槛 190 没碰到。');
+  // The page writes the sentence of a shill that bought its own lot, not the replay.
+  assert.equal(first.text, '托儿 2 号阿铁想让别人至少花 190 买下第 2 件，自己出了 165，别人最高出 158，结果 158 成交，砸在自己手里。');
   assert.deepEqual(shown.categories, ['winners_curse', 'shill_stuck', 'backstab', 'claim_vs_hand', 'all_pay_tilt', 'bargain', 'mindread_miss']);
 });
 
@@ -125,6 +126,7 @@ test('without the lens no private sentence of any highlight is anywhere in the r
     for (const item of model.highlights) {
       if (categoryBasis(item.category) === 'private') assert.ok(!text.includes(item.text), item.text);
     }
+    assert.ok(!text.includes('想让别人至少花'), 'nor the sentence that the page writes itself');
   }
   for (const lens of [undefined, null, 0, 'yes', 1]) assert.equal(highlightsFor(sealed, { lens }).lens, false, String(lens));
   assert.equal(highlightsFor(sealed).held, 4, 'no option at all means no lens');
@@ -211,6 +213,7 @@ test('the real night: the basis in the file decides what is held back', () => {
   );
   const text = JSON.stringify(shown);
   for (const item of mock.highlights) if (item.basis === 'private') assert.ok(!text.includes(item.text), item.text);
+  assert.ok(!text.includes('想让别人至少花'), 'nor the sentence that the page writes itself');
   assert.equal(shown.held, mock.highlights.filter((item) => item.basis === 'private').length);
   assert.equal(highlightsFor(mock, { lens: true }).held, 0);
 });
@@ -413,6 +416,7 @@ test('until it is unfolded the page holds a gate and no highlight', () => {
   assert.equal(unfolded, 1);
   const spoilers = text(root);
   for (const item of sealed.highlights) assert.ok(!spoilers.includes(item.text), 'nothing of the night is on the gate');
+  assert.ok(!spoilers.includes('想让别人至少花'), 'nor the sentence that the page writes itself');
 });
 
 test('unfolded, the list shows score, category, lot, sentence and seats of each highlight, best first', () => {
@@ -427,7 +431,7 @@ test('unfolded, the list shows score, category, lot, sentence and seats of each 
   assert.ok(one(first, '.light-score .visually-hidden'));
   assert.equal(text(one(first, '.chip-cat')), '托儿砸手里');
   assert.equal(text(one(first, '.light-lot')), '第 2 件 永远指向昨天的指南针');
-  assert.equal(text(one(first, '.light-text')), '托儿把指南针砸在了自己手里，付 158，门槛 190 没碰到。');
+  assert.equal(text(one(first, '.light-text')), '托儿 2 号阿铁想让别人至少花 190 买下第 2 件，自己出了 165，别人最高出 158，结果 158 成交，砸在自己手里。');
   assert.deepEqual(all(first, '.seat-chip').map(text), ['2阿铁']);
   assert.equal(text(one(first, '.light-go')), '跳到这一刻 ›');
   assert.ok(text(one(root, '.page-head')).includes('不评价谁的表现'));
@@ -503,6 +507,7 @@ test('without the lens the held highlights say so, and a note counts them', () =
   assert.equal(text(one(root, '.light-held-note')), '另有 4 条的细节需要打开底牌镜头。');
   const shown = text(root);
   for (const item of sealed.highlights) if (categoryBasis(item.category) === 'private') assert.ok(!shown.includes(item.text));
+  assert.ok(!shown.includes('想让别人至少花'), 'nor the sentence that the page writes itself');
   assert.equal(all(mount(sealed).root, '.light-held-note').length, 0);
 });
 

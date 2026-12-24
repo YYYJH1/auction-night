@@ -59,14 +59,17 @@ export function readSeconds(chars) {
  * file. `afterHammer` is the second of the bid animation at which the next new thing shows
  * (animationFor(format).afterHammer(lot)), and `quiet` the second from which nothing new shows
  * until then (animationFor(format).quietFrom(lot)). `ask`, when above 0, is the length in seconds
- * of the beat between the last line and the bids in which the audience is asked.
+ * of the beat between the last line and the bids in which the audience is asked. `turns`, when
+ * given, is {seat: seconds of the bid animation} at which the price of a seat begins to show
+ * (animationFor(format).turnsOf(lot)).
  * Returns {beats, duration, askAt, bidStart, bidSeconds, hostStart, hasHost, hammerAt, stopAt,
- * resumeAt, quietAt}, where askAt is the start of the asking (null without it), hammerAt the
- * hammer on the clock of the lot, stopAt the moment at which playback holds for it (null without
- * a hammer), resumeAt the moment at which it goes on, and quietAt the moment from which playback
- * jumps over to resumeAt (null when there is no such stretch).
+ * resumeAt, quietAt, turnAt}, where askAt is the start of the asking (null without it), hammerAt
+ * the hammer on the clock of the lot, stopAt the moment at which playback holds for it (null
+ * without a hammer), resumeAt the moment at which it goes on, quietAt the moment from which
+ * playback jumps over to resumeAt (null when there is no such stretch), and turnAt the moments of
+ * `turns` on the clock of the lot, {seat: seconds}, empty without it.
  */
-export function buildScript(lot, bidSeconds, hammerOffset = null, { reading = null, afterHammer = null, quiet = null, ask = 0 } = {}) {
+export function buildScript(lot, bidSeconds, hammerOffset = null, { reading = null, afterHammer = null, quiet = null, ask = 0, turns = null } = {}) {
   const beats = [];
   let at = 0;
   const push = (kind, length, extra = {}) => {
@@ -118,7 +121,15 @@ export function buildScript(lot, bidSeconds, hammerOffset = null, { reading = nu
     // A stretch as short as the error of a sum is none.
     if (resumeAt - start > 1e-6) quietAt = start;
   }
-  return { beats, duration: at, askAt, bidStart, bidSeconds, hostStart, hasHost, hammerAt, stopAt, resumeAt, quietAt };
+  const turnAt = {};
+  for (const [seat, turn] of Object.entries(turns ?? {})) {
+    const offset = clamp(turn, 0, bidSeconds);
+    let moment = bidStart + offset;
+    // As with the hammer, a sum that rounds down would leave the animation just short of it.
+    if (moment - bidStart < offset) moment += 1e-9;
+    turnAt[seat] = moment;
+  }
+  return { beats, duration: at, askAt, bidStart, bidSeconds, hostStart, hasHost, hammerAt, stopAt, resumeAt, quietAt, turnAt };
 }
 
 /**

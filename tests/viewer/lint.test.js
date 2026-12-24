@@ -66,15 +66,30 @@ test('the page markup is never built from strings: the four DOM calls that parse
   for (const [file, text] of source) for (const name of names) assert.ok(!text.includes(name), `${file} contains ${name}`);
 });
 
+/** The files that a script imports, as the script spells them. */
+const importsOf = (text) => [...text.matchAll(/^\s*(?:import|export)\b[^'"]*?\bfrom\s*['"]([^'"]+)['"]/gm)].map((match) => match[1]);
+
 test('scripts import only files of the viewer, and every import resolves', () => {
   for (const [file, text] of scripts) {
-    for (const match of text.matchAll(/^\s*(?:import|export)\b[^'"]*?\bfrom\s*['"]([^'"]+)['"]/gm)) {
-      const specifier = match[1];
+    for (const specifier of importsOf(text)) {
       assert.match(specifier, /^\.\.?\//, `${file} imports ${specifier}`);
       assert.ok(existsSync(resolve(dirname(join(VIEWER, file)), specifier)), `${file}: ${specifier} does not exist`);
     }
     assert.ok(!/\brequire\s*\(/.test(text), `${file} uses require`);
   }
+});
+
+test('no script imports itself by way of others, so it does not matter which one is loaded first', () => {
+  const text = new Map(scripts);
+  const done = new Set();
+  const visit = (file, path) => {
+    assert.ok(!path.includes(file), [...path.slice(path.indexOf(file)), file].join(' > '));
+    if (done.has(file)) return;
+    for (const specifier of importsOf(text.get(file))) visit(join(dirname(file), specifier), [...path, file]);
+    done.add(file);
+  };
+  for (const [file] of scripts) visit(file, []);
+  assert.equal(done.size, scripts.length);
 });
 
 test('fetch is named in the loader and the page only', () => {

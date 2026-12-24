@@ -313,7 +313,8 @@ test('the caption says which segment it is, which lot, and what the highlights o
   assert.deepEqual(lights.map((el) => el.getAttribute('data-category')), ['shill_stuck', 'claim_vs_hand']);
   assert.deepEqual(lights.map((el) => text(one(el, '.chip-cat'))), ['托儿砸手里', '说法与底牌差得多']);
   assert.deepEqual(lights.map((el) => text(all(el, '.chip')[1])), ['趣味分 9/10', '趣味分 6/10']);
-  assert.deepEqual(lights.map((el) => text(one(el, '.recap-text'))), [sealed.highlight(3).text, sealed.highlight(4).text]);
+  // The sentence of a shill that bought its own lot is the one that the page writes itself.
+  assert.deepEqual(lights.map((el) => text(one(el, '.recap-text'))), ['托儿 2 号阿铁想让别人至少花 190 买下第 2 件，自己出了 165，别人最高出 158，结果 158 成交，砸在自己手里。', sealed.highlight(4).text]);
 });
 
 test('without the lens a highlight that rests on something private keeps its label and loses its sentence', () => {
@@ -325,6 +326,7 @@ test('without the lens a highlight that rests on something private keeps its lab
   bar.show(plan.segments[1], false);
   assert.deepEqual(all(root, '.recap-text').map(text), [STR.recap.held, STR.recap.held]);
   assert.ok(!text(root).includes('托儿把指南针'));
+  assert.ok(!text(root).includes('想让别人至少花'));
 });
 
 test('the caption follows the phase of the version, and offers the next steps only at the end', () => {

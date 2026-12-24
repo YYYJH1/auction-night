@@ -251,7 +251,7 @@ test('a visitor opens the sample, walks through its twelve lots and visits every
 
 // ------------------------------------------------------------------- the later fields, on show
 
-test('a link to a highlight lands on the line, the bids or the hammer that its first event belongs to', async () => {
+test('a link to a highlight lands on a bid, at the start of the bids or at the hammer, by what it is about', async () => {
   const m = model();
   const doc = new FakeDocument();
   const stage = createStage(doc, doc.createElement('main'), m, {});
@@ -270,8 +270,12 @@ test('a link to a highlight lands on the line, the bids or the hammer that its f
   const lot2 = m.lot(2);
   const script2 = stage.scriptOf(2);
   const line = script2.beats.filter((b) => b.kind === 'talk').find((b) => b.seat === 5);
-  assert.equal(momentStart(lot2, script2, m.highlight(3)), line.start, 'the broken pledge of seat 5 is at its line in lot 2');
+  assert.equal(momentStart(lot2, script2, m.highlight(3)), line.start, 'the broken pledge of seat 5 begins with its line in lot 2');
   assert.ok(line.start > 0 && line.start < script2.bidStart);
+  // Its link goes on to where the bid of the seat comes up: here the last climb of the bar.
+  assert.deepEqual(linkTarget(lot2, script2, m.highlight(3)), { t: script2.turnAt[5], seat: 5 });
+  assert.equal(lot2.hammer.winner, 5);
+  assert.ok(script2.turnAt[5] > script2.bidStart && script2.turnAt[5] < script2.hammerAt);
 });
 
 test('the findings of the sample as a visitor sees them: twelve pledges, one red card, and the lens', () =>

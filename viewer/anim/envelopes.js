@@ -19,7 +19,7 @@
 // anim/index.js), so that the length of the lot on the clock does not tell how many bids were
 // nothing. Without a rest every envelope is opened on its own and followed by the same pause.
 
-import { MUTED_REASON } from '../lib/replay.js';
+import { MUTED_REASON } from '../lib/format.js';
 import { clamp } from '../lib/safe.js';
 import { paymentsOf, verdictOf } from './verdict.js';
 
@@ -134,6 +134,15 @@ export function duration(lot, rest) {
 /** Seconds into the animation at which the hammer falls. */
 export function hammerAt(lot, rest) {
   return layout(lot, rest).verdictAt;
+}
+
+/**
+ * When the bid of each seat begins to show, {seat: seconds into the animation}: the moment its
+ * envelope begins to open. The envelopes of nothing that open together begin at one moment.
+ */
+export function turnsOf(lot, rest) {
+  const plan = layout(lot, rest);
+  return Object.fromEntries(plan.rows.map((row, order) => [row.seat, plan.openStart(order)]));
 }
 
 /**

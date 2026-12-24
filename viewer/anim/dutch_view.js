@@ -7,7 +7,7 @@
 // list in words. They were written in private: before the hammer neither is in the page.
 
 import { h, setAttr, setText, toggle } from '../lib/dom.js';
-import { MUTED_REASON } from '../lib/replay.js';
+import { MUTED_REASON } from '../lib/format.js';
 import { STR } from '../lib/strings.js';
 import { renderVerdict } from '../ui/verdict.js';
 import { grabsOf, layout } from './dutch.js';

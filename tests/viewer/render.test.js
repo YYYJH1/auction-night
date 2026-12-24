@@ -555,6 +555,43 @@ test('lots that were not played are listed but cannot be opened', () => {
   assert.ok(text(all(list, '.lot-item')[3]).includes(STR.lotList.unplayed));
 });
 
+/**
+ * The four lots as a browser lays them out in a strip: each 210 px wide with 4 px between them,
+ * from 12 px off the left of the page, in a list that shows 366 px of them.
+ */
+function strip(list, { scrollWidth = 852, clientWidth = 366 } = {}) {
+  Object.assign(list, { scrollWidth, clientWidth, offsetLeft: 12, scrollLeft: 0 });
+  all(list, '.lot-item').forEach((item, i) => Object.assign(item, { offsetLeft: 12 + 214 * i, offsetWidth: 210 }));
+}
+
+test('a strip of lots brings the lot that comes on show to its middle, and stays put while that lot is drawn again', () => {
+  const doc = new FakeDocument();
+  const list = doc.createElement('ol');
+  const view = mountLotList(doc, list, sealed);
+  strip(list);
+  view.update(3, new Set([3]));
+  assert.equal(list.scrollLeft, 428 - 78, 'the third lot starts 428 px along, and 78 px are left on each side of it');
+  list.scrollLeft = 0; // the viewer moves the strip
+  view.update(3, new Set([1, 3]));
+  assert.equal(list.scrollLeft, 0);
+  view.update(4, new Set([1, 3, 4]));
+  assert.equal(list.scrollLeft, 642 - 78);
+  list.scrollLeft = 100;
+  view.update(null, new Set([1, 3, 4]));
+  assert.equal(list.scrollLeft, 100, 'no lot is on show, so there is nothing to bring anywhere');
+  view.update(4, new Set([1, 3, 4]));
+  assert.equal(list.scrollLeft, 642 - 78, 'the lot comes on show again');
+});
+
+test('a column of lots, or a strip that shows them all, is not moved', () => {
+  const doc = new FakeDocument();
+  const list = doc.createElement('ol');
+  const view = mountLotList(doc, list, sealed);
+  strip(list, { scrollWidth: 366, clientWidth: 366 });
+  view.update(3, new Set([3]));
+  assert.equal(list.scrollLeft, 0);
+});
+
 // ------------------------------------------------------------------- hostile replays
 
 const ALLOWED_TAGS = new Set([

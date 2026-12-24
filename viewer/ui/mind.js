@@ -11,11 +11,10 @@
 import { envelopeOrder } from '../anim/envelopes.js';
 import { verdictOf } from '../anim/verdict.js';
 import { clear, h, setAttr, setText, toggle } from '../lib/dom.js';
-import { isSealedFormat } from '../lib/format.js';
+import { isSealedFormat, MUTED_REASON } from '../lib/format.js';
 import { bidWords, lensFor, planLine, wholeThought } from '../lib/lens.js';
 import { BID_PHASES, brokenPledge, earlierPledges } from '../lib/lines.js';
 import { pledgeNote, readingNote } from '../lib/notes.js';
-import { MUTED_REASON } from '../lib/replay.js';
 import { STR } from '../lib/strings.js';
 import { pledgeLine } from './pledge.js';
 

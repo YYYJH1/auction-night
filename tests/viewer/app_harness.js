@@ -10,7 +10,7 @@ import { VIEWER } from './helpers.js';
 import { FakeDocument } from './fake_dom.js';
 
 const ELEMENTS = [
-  ['header', 'topbar'], ['p', 'night-label'], ['nav', 'views'], ['div', 'controls'], ['div', 'transport'], ['button', 'btn-prev'],
+  ['header', 'topbar'], ['p', 'night-label'], ['button', 'more'], ['nav', 'views'], ['div', 'controls'], ['div', 'transport'], ['button', 'btn-prev'],
   ['button', 'btn-play'], ['button', 'btn-next'], ['div', 'speeds'], ['input', 'scrub'], ['span', 'time'],
   ['button', 'lens'], ['button', 'halt'], ['input', 'file'], ['span', 'file-label'], ['div', 'panel'], ['div', 'app'],
   ['h2', 'lots-title'], ['ol', 'lot-list'], ['main', 'stage'], ['div', 'recap-bar'], ['div', 'lot-stage'],
@@ -51,6 +51,7 @@ export async function launch({
   for (const id of STAGE_PARTS) byId.get('stage').appendChild(byId.get(id));
   byId.get('scrub').value = '0';
   byId.get('file').files = [];
+  byId.get('more').hidden = true;
   byId.get('controls').hidden = true;
   byId.get('app').hidden = true;
   byId.get('panel').hidden = false;

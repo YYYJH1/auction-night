@@ -37,7 +37,8 @@
                      Under the lot card a panel says what is going on now: the line being said,
                      then a few seconds in which the viewer may pick who will take the lot,
                      then each bid as it is shown beside what that seat had said (the envelopes of
-                     two or more bids of nothing open together, and the panel names those seats),
+                     two or more bids of nothing open together, and the panel names those seats;
+                     in an English lot it gives the price that the bar has got to),
                      then the verdict with what one seat had planned for the lot and wrote in
                      private, first the winner when it wrote any. What a seat planned or wrote in
                      private for a lot (the stars and the amount of its plan, monologues, its
@@ -57,8 +58,10 @@
                      stop or for the ranking; from the next lot on the page does it again. Scrolling
                      down does not count: on a phone the picture of the bids, with the rising price
                      of an English lot, is below the panel, and the page brings the result back at
-                     the hammer. A press on another seat under what one seat thought brings the
-                     row with its name back on the screen where the new words have moved it off.
+                     the hammer. A link to a highlight brings the panel onto the screen as well,
+                     wherever the window stood. A press on another seat under what one seat thought
+                     brings the row with its name back on the screen where the new words have moved
+                     it off.
                      At the last blind box that was sold it stops before the envelopes open and
                      asks who will win it and at what price. The lens is shut on that lot until
                      the question is answered or skipped. What the viewer picks, here or on the
@@ -85,6 +88,9 @@
     start, awards and highlights by their `basis` in the replay, false claims, collusion, the
     results of the predictions and the recap of the host as a whole, and the engine's record line
     of a broken pledge. The ranking of the night is shown either way.
+    On a phone, upright or on its side, the bar is one row: the name of the night, a button that
+    unfolds the rest of the bar, and the play button. It folds again when a part or a lot is
+    followed or another night is opened.
 
   How to open it
     Serve the repository folder with any static file server, then open
@@ -94,7 +100,9 @@
     Deep links work with back and forward:
       #/n/<night id>/lot/<k>         a lot
       #/n/<night id>/moment/<id>     the lot of a highlight, at the moment where it begins; one
-                                     about a reading of a purse that missed, at the hammer
+                                     about a broken pledge or a shill that bought its own lot,
+                                     where the bid of that seat comes up; one about a reading of
+                                     a purse that missed, at the hammer
       #/n/<night id>/recap           the three-minute version
       #/n/<night id>/highlights      the list of highlights
       #/n/<night id>/awards          the awards and the findings
@@ -138,8 +146,11 @@
   </head>
   <body>
     <header id="topbar" class="topbar">
-      <h1 class="brand">AI 拍卖之夜</h1>
-      <p id="night-label" class="night-label"></p>
+      <div class="title">
+        <h1 class="brand">AI 拍卖之夜</h1>
+        <p id="night-label" class="night-label"></p>
+      </div>
+      <button type="button" id="more" class="btn btn-more" aria-expanded="false" aria-controls="views controls" hidden></button>
       <nav id="views" class="views" hidden></nav>
       <div id="controls" class="controls" role="toolbar" hidden>
         <div id="transport" class="transport">

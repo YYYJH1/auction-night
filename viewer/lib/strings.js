@@ -65,6 +65,7 @@ export const STR = Object.freeze({
     seek: '本件进度',
     halt: '落槌时暂停',
     go: '继续',
+    more: '更多',
   }),
 
   // The panel under the lot card that says what is going on now.
@@ -78,7 +79,9 @@ export const STR = Object.freeze({
     bidding: '正在出价。',
     go: '继续',
     goBox: '开箱看真值',
+    // Under the first result that the page stops at. On a phone the switch is behind a button of the bar.
     note: '每次落槌都会停一下。不想停，可以关掉控制栏里的「落槌时暂停」。',
+    notePhone: '每次落槌都会停一下。不想停，可以点页面最上面的「更多」，关掉「落槌时暂停」。',
     // Over the panel while the bids are shown: who is on show, with what.
     hammer: '落槌',
     bid: (n) => `出价 ${n}`,
@@ -90,6 +93,9 @@ export const STR = Object.freeze({
     // Over the seats whose envelopes of nothing open together.
     zeros: (n) => `${n} 个座位出价 0`,
     standing: (n) => `场上还剩 ${n} 人`,
+    // Over the words of an English lot, with the price: where the bar begins, then where it has got to.
+    opening: '起价',
+    rising: '涨到',
   }),
 
   // Before the bids of a lot the audience is asked who will take it.
@@ -503,6 +509,14 @@ export const STR = Object.freeze({
     held: '细节需要打开底牌镜头才能看到。',
     heldCount: (n) => `另有 ${n} 条的细节需要打开底牌镜头。`,
     unknownCategory: '其他',
+    // A shill that bought its own lot, from the figures of lib/missions.js. `who` is the seat.
+    shill: ({ lot, threshold, price, way, own, rival }, who) => {
+      const aim = `托儿 ${who}想让别人至少花 ${threshold} 买下第 ${lot} 件`;
+      const end = `结果 ${price} 成交，砸在自己手里。`;
+      if (way === 'sealed') return `${aim}，自己出了 ${own}，${rival === null ? '别人都没出价' : `别人最高出 ${rival}`}，${end}`;
+      if (way === 'english') return `${aim}，自己一直没退，${rival === null ? '别人都没参加' : `别人最高跟到 ${rival}`}，${end}`;
+      return `${aim}，${end}`;
+    },
     categories: Object.freeze({
       winners_curse: '赢家诅咒',
       shill_stuck: '托儿砸手里',

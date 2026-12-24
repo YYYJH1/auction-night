@@ -13,12 +13,16 @@ export const VIEWS = Object.freeze(['lots', 'recap', 'highlights', 'awards', 're
 
 /**
  * Fill `nav` with one link per view. update(current, lotNo) marks the current view and points
- * the link to the lots at lot `lotNo`.
+ * the link to the lots at lot `lotNo`. onChoose is called when a link that leads somewhere is
+ * followed, the link of the view on show among them, for which the address does not change.
  */
-export function mountViews(doc, nav, model, { recapAvailable = true } = {}) {
+export function mountViews(doc, nav, model, { recapAvailable = true, onChoose = () => {} } = {}) {
   const links = new Map();
   for (const view of VIEWS) {
     const link = h(doc, 'a', { class: `view-link view-${view}`, 'data-view': view }, STR.views[view]);
+    link.addEventListener('click', () => {
+      if (!link.classList.contains('is-off')) onChoose();
+    });
     nav.appendChild(link);
     links.set(view, link);
   }

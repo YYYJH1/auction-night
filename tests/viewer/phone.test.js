@@ -232,9 +232,9 @@ test('with reduced motion, after a pause on the next lot, and by the link of a h
     assert.equal(page.currentLot(), '2');
     assert.equal(card(page).notes, 1, 'lot 2 is shown finished');
   });
-  // The first highlight of the night lands where the talk of lot 1 begins.
+  // The first highlight of the night is a broken pledge: it lands in the bids of lot 1.
   await withPage(launched({ narrow: true, hash: `#/n/${NIGHT}/moment/1` }), async (page) => {
-    assert.equal(phase(page), 'talk');
+    assert.equal(phase(page), 'bid');
     assert.deepEqual(card(page), UP);
   });
 });
@@ -326,6 +326,117 @@ test('the panel is brought into view at the first line and at the asking, where 
   }
   assert.equal(scripts.scriptOf(4, true).askAt, null, 'the lot of the question asks on a card of its own');
 });
+
+// ------------------------------------------------------------------- the link of a highlight
+
+/**
+ * As withScrolling, for what a link does: `body` gets the scrolls that were asked for, each as
+ * the element and all that was asked of it, and the window as it can set it: its height, where
+ * the panel begins and where the bids end on the screen (where the panel is taken to end too).
+ */
+async function withJumps(body) {
+  const calls = [];
+  const view = { height: 664, top: 100, bids: 500 };
+  FakeElement.prototype.scrollIntoView = function scrollIntoView(how) {
+    calls.push({ who: this.className.split(' ')[0], ...how });
+  };
+  FakeElement.prototype.getBoundingClientRect = () => ({ top: view.top, bottom: view.bids });
+  Object.defineProperty(FakeElement.prototype, 'clientHeight', { configurable: true, get: () => view.height });
+  try {
+    await body(calls, view);
+  } finally {
+    delete FakeElement.prototype.scrollIntoView;
+    delete FakeElement.prototype.getBoundingClientRect;
+    delete FakeElement.prototype.clientHeight;
+  }
+}
+
+const JUMP = { who: 'now', block: 'nearest', behavior: 'auto' };
+const moment = (id) => `#/n/${NIGHT}/moment/${id}`;
+
+test('the link of a highlight brings the panel onto the screen at once, wherever the window stood', () =>
+  withJumps((calls, view) =>
+    withPage(launched(), async (page) => {
+      // Scrolled up by hand in lot 2, and the window below its bids.
+      page.navigate(`#/n/${NIGHT}/lot/2`);
+      wheel(page, -100);
+      view.bids = -10;
+      assert.deepEqual(calls, []);
+      page.navigate(moment(3));
+      assert.equal(page.currentLot(), '2');
+      assert.deepEqual(calls.splice(0), [JUMP]);
+      // The hand that went up is forgotten: the page scrolls by itself again in this lot.
+      view.bids = 500;
+      assert.equal(toStop(page), 'hammer');
+      assert.deepEqual(calls.splice(0), [{ who: 'now', block: 'nearest', behavior: 'smooth' }]);
+      // From the list of highlights, another part of the page, to another lot.
+      page.navigate(`#/n/${NIGHT}/highlights`);
+      view.bids = -10;
+      page.navigate(moment(5));
+      assert.equal(page.currentLot(), '3');
+      assert.deepEqual(calls.splice(0), [JUMP]);
+    })));
+
+test('a panel above the window that does not fit is lined up by its top when a link brings it', () =>
+  withJumps((calls, view) =>
+    withPage(launched(), async (page) => {
+      // From 400 above the window down to 500: 900, more than the window holds.
+      view.top = -400;
+      page.navigate(moment(3));
+      assert.deepEqual(calls.splice(0), [{ ...JUMP, block: 'start' }]);
+      // One that fits, above the window or not, and one below it are moved no further than needed.
+      for (const [id, top] of [[5, -100], [3, 0], [5, 100], [3, 900]]) {
+        view.top = top;
+        page.navigate(moment(id));
+        assert.deepEqual(calls.splice(0), [JUMP], `top at ${top}`);
+      }
+      // What the page does by itself, here at the hammer, is as before wherever the panel stands.
+      for (const top of [-400, 100]) {
+        view.top = top;
+        page.navigate(moment(5));
+        page.navigate(moment(3));
+        calls.splice(0);
+        assert.equal(toStop(page), 'hammer');
+        assert.deepEqual(calls.splice(0), [{ who: 'now', block: 'nearest', behavior: 'smooth' }], `top at ${top}`);
+      }
+    })));
+
+test('what a bar that stays at the top covers of the window does not count as room for the panel', () =>
+  withJumps((calls, view) =>
+    withPage(launched(), async (page) => {
+      // The bar, 165 high, stays: the window shows 499 below it.
+      globalThis.window.getComputedStyle = () => ({ position: 'sticky' });
+      page.el('topbar').offsetHeight = 165;
+      for (const [id, top, bids, block] of [
+        [3, 100, 700, 'start'], // 600 high and begun under the bar
+        [5, 200, 900, 'nearest'], // begun below the bar
+        [3, -100, 300, 'nearest'], // 400 high, short enough to stand below it
+        [5, -100, 500, 'start'], // 600 high and above the window
+      ]) {
+        Object.assign(view, { top, bids });
+        page.navigate(moment(id));
+        assert.deepEqual(calls.splice(0), [{ ...JUMP, block }], `${top} to ${bids}`);
+      }
+    })));
+
+test('the link of a lot leaves the window where it is', () =>
+  withJumps((calls) =>
+    withPage(launched({ hash: `#/n/${NIGHT}/lot/2` }), async (page) => {
+      page.navigate(`#/n/${NIGHT}/lot/3`);
+      page.navigate(`#/n/${NIGHT}/highlights`);
+      page.navigate(`#/n/${NIGHT}/lot/1`);
+      assert.equal(page.currentLot(), '1');
+      assert.deepEqual(calls, []);
+    })));
+
+test('a page that is opened by the link of a highlight brings the panel onto the screen', () =>
+  withJumps((calls, view) => {
+    view.bids = -10;
+    return withPage(launched({ hash: moment(3) }), async (page) => {
+      assert.equal(page.currentLot(), '2');
+      assert.deepEqual(calls, [JUMP]);
+    });
+  }));
 
 // ------------------------------------------------------------------- the viewer's own hand
 

@@ -27,11 +27,16 @@ All notable changes to this project are listed here. The format follows [Keep a 
 - When the panel is not all on the screen, as on a phone, the page brings it into view when the talk begins and when it asks for a guess, as it does at the hammer. Once the viewer has scrolled up with the wheel, a finger or a key, it stays where it is until the next lot.
 - The top bar names a night of a season by the numbers of the season and of the night, and the demo night by its own name. Other nights keep their id. The id, the season, the deck and the rotation show when the pointer rests on the name.
 - When the host speaks of the excess return (超额收益) or the regret (后悔值) of a seat, a line under it says what the word means.
-- A private thought that the recording cut at 100 characters ends in an ellipsis. The link of a highlight about a failed mind reading lands on the hammer.
+- A private thought that the recording cut at 100 characters ends in an ellipsis.
+- The link of a highlight about a broken pledge lands where the bid of that seat comes up. With the hole-card lens on, so does one about a shill left with the lot it was to sell. One about a failed mind reading lands on the hammer. The panel comes onto the screen, however far down the list the link was.
+- In an English auction the panel has a line with the price as it climbs.
+- On a phone the top bar is one row: the name of the night, a button (更多) that unfolds the rest, and the play button. The strip of lots is lower too, and the lot on show moves to its middle.
 
 ### Fixed
 
 - `docs/case-memory.md` says what the prompt tells a seat about the amounts of its plan, and what the plans of the small model look like.
+- The highlight of a shill left with its own lot credited it with a price that another seat had set. The replay page now writes that sentence from the recorded bids, with what the shill bid and the highest bid of the others.
+- A term beside the result opens the glossary. Pressed again it closes it, and the glossary opened that way closes with the next lot.
 
 ## [0.2.0] - 2026-12-22
 

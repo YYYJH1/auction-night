@@ -9,7 +9,11 @@
 // lens is off, such a highlight keeps its category, its score and its lot, and loses its text
 // and its seats. highlightsFor returns only what the reader may see. What a highlight rests on is
 // read from the replay (its `basis`); the table below is for a replay that does not say.
+//
+// The sentence of a shill that bought its own lot is written here, from the figures of the replay:
+// the recorded one says that the shill raised the lot to the price, which is what others bid.
 
+import { shillFacts } from './missions.js';
 import { STR } from './strings.js';
 
 /** The categories of a highlight. */
@@ -60,6 +64,15 @@ export function rankHighlights(list) {
   return [...list].sort((a, b) => b.score - a.score || lotKey(a) - lotKey(b) || a.id - b.id);
 }
 
+/** The sentence that the page writes itself for a highlight, or null for one that it does not. */
+function ownWords(model, light) {
+  const [seat] = light.seats;
+  const lot = light.category === 'shill_stuck' && light.lot !== null ? model.lot(light.lot) : null;
+  if (lot === null || seat === undefined) return null;
+  const facts = shillFacts(model, lot, seat);
+  return facts === null ? null : STR.highlights.shill(facts, `${seat} 号${model.codename(seat)}`);
+}
+
 /**
  * Everything the list of highlights may show, in list order.
  *   lens    the switch it was made for
@@ -88,7 +101,7 @@ export function highlightsFor(model, { lens = false } = {}) {
       jumpable: light.lot !== null && model.lot(light.lot) !== null,
       held,
       seats: held ? [] : [...light.seats],
-      text: held || light.text === '' ? null : light.text,
+      text: held ? null : (ownWords(model, light) ?? (light.text === '' ? null : light.text)),
     };
   });
   const present = new Set(items.map((item) => item.category));
@@ -149,14 +162,25 @@ export function momentStart(lot, script, light) {
 }
 
 /**
- * Where the link of a highlight lands, {t, seat}: momentStart, except for a miss of mind
- * reading. What that one is about was written in private, which the page shows once the hammer
- * has fallen, so the link lands on the hammer, with the panel on the seat that made the guess
- * (the first seat of the highlight). `seat` is null for every other highlight.
+ * Where the link of a highlight lands, {t, seat}: momentStart, except for three kinds that go to
+ * what they are about. Their `seat`, the first of the highlight, is the one whose private
+ * writings the panel puts up once the hammer has fallen; for every other highlight it is null.
+ *   mindread_miss           what it is about was written in private, which the page shows once
+ *                           the hammer has fallen: the link lands on the hammer;
+ *   backstab, shill_stuck   the link lands where the bid of the seat comes up in the bids
+ *                           (script.turnAt), or where they start when that moment is not known.
+ *                           With the lens shut, a link to one that rests on something private
+ *                           lands where the bids start and names no seat: a landing on the bid
+ *                           of a seat would tell who the shill is, which that page does not say.
  */
-export function linkTarget(lot, script, light) {
+export function linkTarget(lot, script, light, { lens = true } = {}) {
   if (light.category === 'mindread_miss' && Number.isFinite(script.hammerAt)) {
     return { t: script.hammerAt, seat: light.seats[0] ?? null };
+  }
+  const [seat] = light.seats;
+  if ((light.category === 'backstab' || light.category === 'shill_stuck') && seat !== undefined) {
+    if (!lens && categoryBasis(light.category, light.basis) === 'private') return { t: script.bidStart, seat: null };
+    return { t: script.turnAt[seat] ?? script.bidStart, seat };
   }
   return { t: momentStart(lot, script, light), seat: null };
 }

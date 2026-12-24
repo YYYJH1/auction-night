@@ -266,6 +266,18 @@ test('rows and marks are due as the exits are reached', () => {
   assert.deepEqual([0, 1, 2, 3].map((i) => frameAt(bar, i === 0 ? 0 : at(i - 1, 't1')).shown), [0, 1, 2, 3]);
 });
 
+test('every frame says the price that the bar began at, whatever its time', () => {
+  const total = duration(bar);
+  for (let i = 0; i <= 200; i += 1) {
+    const t = (total * i) / 200;
+    assert.equal(frameAt(bar, t).start, 20, `at ${t}`);
+    assert.equal(frameAt(bar, t, { lens: true, rest: { 1: 1.5 }, waits: false }).start, 20, `at ${t}`);
+  }
+  assert.equal(frameAt(lotOf({ exits: [[1, 50]], winner: 2, price: 50 }), 0).start, 0, 'without a reserve the bar begins at 0');
+  const single = lotOf({ skips: [2, 3], exits: [], winner: 1, price: 20, reserve: 20 });
+  assert.equal(frameAt(single, duration(single)).start, 20);
+});
+
 // ------------------------------------------------------------------ the winner's exit price
 
 const SECRET = 377;

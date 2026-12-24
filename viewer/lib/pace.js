@@ -31,5 +31,6 @@ export function readingScriptOf(model, lot, anim, { lens = true, guessLot = gues
     afterHammer: anim.afterHammer(lot, rest),
     quiet: anim.quietFrom(lot, rest),
     ask: askSeconds(lot, guessLot),
+    turns: anim.turnsOf(lot, rest),
   });
 }

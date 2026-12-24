@@ -346,16 +346,80 @@ test('a term in the overlay opens the glossary at that term, and only that one i
   assert.equal(all(view.root, '.gloss-item.is-focus').length, 0, 'closing clears the mark');
 });
 
-test('the glossary stays as the reader left it when the next lot, or the lens, rebuilds the overlay', () => {
+const hidden = (view) => one(view.root, '#glossary').hasAttribute('hidden');
+const marked = (view) => all(view.root, '.gloss-item.is-focus').map((e) => e.getAttribute('data-term'));
+const press = (view, id) => one(view.root, `button.term[data-term="${id}"]`).dispatch('click');
+const expanded = (view) => all(view.root, 'button.term').filter((b) => b.getAttribute('aria-expanded') === 'true').map((b) => b.getAttribute('data-term'));
+
+test('a glossary that its button opened stays open when the next lot, or the lens, rebuilds the overlay', () => {
   const ui = { glossary: { open: false, focus: null } };
   const first = mount(sealed, 1, { ui }).view;
-  one(first.root, 'button.term[data-term="ref"]').dispatch('click');
+  one(first.root, '.gloss-toggle').dispatch('click');
   for (const [lotNo, lens] of [[2, true], [3, false], [4, true]]) {
     const next = mount(sealed, lotNo, { ui, lens }).view;
-    assert.ok(!one(next.root, '#glossary').hasAttribute('hidden'), `lot ${lotNo}`);
+    assert.ok(!hidden(next), `lot ${lotNo}`);
     assert.equal(one(next.root, '.gloss-toggle').getAttribute('aria-expanded'), 'true');
-    assert.deepEqual(all(next.root, '.gloss-item.is-focus').map((e) => e.getAttribute('data-term')), ['ref']);
+    assert.deepEqual(marked(next), []);
   }
+  // A term marks its entry, and the glossary is still the one that the button opened.
+  press(mount(sealed, 4, { ui }).view, 'ref');
+  const after = mount(sealed, 1, { ui }).view;
+  assert.ok(!hidden(after));
+  assert.deepEqual(marked(after), ['ref']);
+  assert.deepEqual(expanded(after), ['ref']);
+});
+
+test('a glossary that a term opened stays through the lens and is shut by another lot', () => {
+  const ui = { glossary: { open: false, focus: null } };
+  press(mount(sealed, 1, { ui }).view, 'ref');
+  for (const lens of [false, true]) {
+    const again = mount(sealed, 1, { ui, lens }).view;
+    assert.ok(!hidden(again), `lens ${lens}`);
+    assert.deepEqual(marked(again), ['ref']);
+  }
+  // Another term of the same lot leaves it the lot's.
+  press(mount(sealed, 1, { ui }).view, 'excess');
+  const next = mount(sealed, 2, { ui }).view;
+  assert.ok(hidden(next));
+  assert.equal(one(next.root, '.gloss-toggle').getAttribute('aria-expanded'), 'false');
+  assert.deepEqual([marked(next), expanded(next)], [[], []]);
+  assert.deepEqual(ui.glossary, { open: false, focus: null, lot: null });
+  assert.ok(hidden(mount(sealed, 1, { ui }).view), 'back on the first lot it is still shut');
+
+  // A lot without numbers of its own shuts it as well.
+  const raw = fixture(SEALED);
+  delete raw.timeline[1].overlay;
+  const bare = indexModel(raw);
+  press(mount(bare, 1, { ui }).view, 'ref');
+  assert.equal(mount(bare, 2, { ui }).view, null);
+  assert.ok(hidden(mount(bare, 1, { ui }).view));
+});
+
+test('a term shuts the glossary that stands at it, and each place of a term says whether it stands there', () => {
+  const ui = { glossary: { open: false, focus: null } };
+  const { view } = mount(sealed, 1, { ui });
+  const places = (id) => all(view.root, `button.term[data-term="${id}"]`);
+  assert.ok(all(view.root, 'button.term').every((button) => button.getAttribute('aria-expanded') === 'false'));
+  press(view, 'ref');
+  assert.ok(places('ref').every((button) => button.getAttribute('aria-expanded') === 'true'));
+  assert.ok(expanded(view).every((id) => id === 'ref'));
+  press(view, 'alpha');
+  assert.deepEqual(expanded(view), ['alpha']);
+  assert.ok(!hidden(view), 'another term moves the mark');
+  press(view, 'alpha');
+  assert.ok(hidden(view));
+  assert.deepEqual([marked(view), expanded(view)], [[], []]);
+  assert.deepEqual(ui.glossary, { open: false, focus: null, lot: null });
+  press(view, 'alpha');
+  assert.ok(!hidden(view), 'and the next press opens it again');
+  // A term that stands where the button left it shuts the glossary too, and the button says so.
+  one(view.root, '.gloss-toggle').dispatch('click');
+  one(view.root, '.gloss-toggle').dispatch('click');
+  press(view, 'ref');
+  press(view, 'ref');
+  assert.ok(hidden(view));
+  assert.equal(one(view.root, '.gloss-toggle').getAttribute('aria-expanded'), 'false');
+  assert.deepEqual(expanded(view), []);
 });
 
 test('every term shows its meaning when the pointer rests on it', () => {

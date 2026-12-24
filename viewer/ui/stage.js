@@ -118,7 +118,7 @@ export function createStage(doc, root, model, options = {}) {
   const recapScripts = new Map();
   const readingScripts = { on: new Map(), off: new Map() }; // by the side of the lens
   // `seenCards` holds the lots whose card the viewer has had on the screen before the talk.
-  const ui = { glossary: { open: false, focus: null }, cards: new Set(), noteLot: null, notes: newNotes(), seenCards: new Set() };
+  const ui = { glossary: { open: false, focus: null, lot: null }, cards: new Set(), noteLot: null, notes: newNotes(), seenCards: new Set() };
   const guessLot = guessLotOf(model);
   // Where each word comes up when the night is watched from its start: the lots whose reading pace
   // has the time to read its note.
@@ -169,7 +169,7 @@ export function createStage(doc, root, model, options = {}) {
     const finale = closes ? h(doc, 'div', { class: 'finale is-pending' }) : null;
     if (finale !== null) root.appendChild(finale);
     const asks = !recap && lot.lot === guessLot;
-    const now = mountNow(doc, root, lot, { model, lens, recap, asks, act: options.act, ui, notes });
+    const now = mountNow(doc, root, lot, { model, lens, recap, asks, act: options.act, ui, notes, reduceMotion });
     // The cap of the night is no secret of any seat, so this line is shown with the lens off too.
     if (lot.muted.length > 0) {
       const text = STR.stage.capNote(model.mutedFrom ?? lot.lot, lot.muted);
@@ -281,12 +281,20 @@ export function createStage(doc, root, model, options = {}) {
    * question, and when the talk or the asking begins. A browser does nothing when all of the
    * panel is on the screen already. A reader whose window is below the bids is reading on, and one
    * who has scrolled up by hand in this lot has chosen where to look: both are left there.
+   * With `jump`, for whoever has followed the link of a highlight to see that moment, the panel
+   * comes onto the screen wherever the window stood and whatever was done by hand, and at once.
+   * `cover` is how much of the top of the window a bar takes that stays there: a panel that
+   * begins above what is left and is taller than it is lined up by its top.
    */
-  function showNow() {
+  function showNow({ jump = false, cover = 0 } = {}) {
     const panel = current?.now.root;
     if (typeof panel?.scrollIntoView !== 'function') return;
-    if (hasScrolledUp() || current.bids.getBoundingClientRect?.().bottom <= 0) return;
-    panel.scrollIntoView({ block: 'nearest', behavior: reduceMotion ? 'auto' : 'smooth' });
+    if (!jump && (hasScrolledUp() || current.bids.getBoundingClientRect?.().bottom <= 0)) return;
+    // A panel above what the window shows that does not fit there is read from its top: 'nearest'
+    // would line up its end. One that fits is left to 'nearest', which shows all of it.
+    const box = jump ? panel.getBoundingClientRect?.() : null;
+    const fromTop = box?.top < cover && box.bottom - box.top > (doc.documentElement?.clientHeight ?? 0) - cover;
+    panel.scrollIntoView({ block: fromTop ? 'start' : 'nearest', behavior: jump || reduceMotion ? 'auto' : 'smooth' });
   }
 
   return {

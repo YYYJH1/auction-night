@@ -7,8 +7,10 @@
 // (and, once the box is open, the price minus the true value of a blind box) get through. The
 // per-seat table and the highest-value flag need the lens, because they depend on private
 // values and budgets. Each term in the overlay is a button that opens the glossary at that
-// term, and shows the meaning of the term as a hover hint (title). The glossary stays open from lot
-// to lot: its state lives in ctx.ui, which the stage owns.
+// term, or shuts it when it already stands at that term, says which of the two it does with
+// aria-expanded, and shows the meaning of the term as a hover hint (title). The state of the
+// glossary lives in ctx.ui, which the stage owns: a glossary that its own button opened stays
+// open from lot to lot, and one that a term opened is shut by another lot.
 
 import { h, setAttr, toggle } from '../lib/dom.js';
 import { milliText, signed } from '../lib/format.js';
@@ -29,16 +31,20 @@ function curseNote(gap) {
 
 /**
  * Mount the overlay of a lot as a section under `parent`, or return null when the replay has
- * nothing to show for the lot. ctx: {model, lens, ui, lazy}; ui.glossary is {open, focus}, and
- * `lazy` puts the numbers in at the first frame with a verdict.
+ * nothing to show for the lot. ctx: {model, lens, ui, lazy}; ui.glossary is {open, focus, lot},
+ * where `lot` is the number of the lot whose term opened the glossary, and null or absent when
+ * its button did or it is shut. `lazy` puts the numbers in at the first frame with a verdict.
  * update(frame) shows the overlay from the hammer on, and the blind box line once it is open.
  */
 export function mountOverlay(doc, parent, lot, ctx) {
+  const ui = ctx.ui ?? { glossary: { open: false, focus: null, lot: null } };
+  const gloss = ui.glossary;
+  const shut = () => Object.assign(gloss, { open: false, focus: null, lot: null });
+  // What a term opened belongs to its lot: another lot shuts it, with numbers of its own or not.
+  if (Number.isInteger(gloss.lot) && gloss.lot !== lot.lot) shut();
   const data = overlayFor(lot, { lens: ctx.lens === true });
   if (data === null) return null;
   const { model } = ctx;
-  const ui = ctx.ui ?? { glossary: { open: false, focus: null } };
-  const gloss = ui.glossary;
 
   // Every term carries its meaning as a hover hint, in the list and wherever the overlay uses it.
   const meaning = new Map(STR.glossary.map((item) => [item.id, item.text]));
@@ -66,10 +72,12 @@ export function mountOverlay(doc, parent, lot, ctx) {
     STR.overlay.glossary,
   );
 
+  const terms = [];
   function sync(reveal) {
     setAttr(toggleButton, 'aria-expanded', gloss.open);
     setAttr(panel, 'hidden', !gloss.open);
     for (const entry of entries) toggle(entry.el, 'is-focus', gloss.open && gloss.focus === entry.id);
+    for (const { id, button } of terms) setAttr(button, 'aria-expanded', gloss.open && gloss.focus === id);
     if (reveal && gloss.open) {
       const target = entries.find((entry) => entry.id === gloss.focus);
       if (target) {
@@ -79,22 +87,24 @@ export function mountOverlay(doc, parent, lot, ctx) {
     }
   }
   toggleButton.addEventListener('click', () => {
-    gloss.open = !gloss.open;
-    gloss.focus = null;
+    Object.assign(gloss, { open: !gloss.open, focus: null, lot: null });
     sync(false);
   });
   const term = (id, text) => {
     const button = h(
       doc,
       'button',
-      { type: 'button', class: 'term', 'aria-controls': GLOSSARY_ID, 'data-term': id, title: meaning.get(id) },
+      { type: 'button', class: 'term', 'aria-controls': GLOSSARY_ID, 'aria-expanded': false, 'data-term': id, title: meaning.get(id) },
       text,
     );
     button.addEventListener('click', () => {
-      gloss.open = true;
-      gloss.focus = id;
+      // Another term only moves the mark: a glossary that is open already stays whose it was, the
+      // button's or this lot's.
+      if (gloss.open && gloss.focus === id) shut();
+      else Object.assign(gloss, { open: true, focus: id, lot: gloss.open ? (gloss.lot ?? null) : lot.lot });
       sync(true);
     });
+    terms.push({ id, button });
     return button;
   };
 

@@ -35,6 +35,10 @@ export const PRICING = Object.freeze({
 
 export const SEALED_FORMATS = Object.freeze(['sealed_first', 'sealed_second', 'all_pay', 'blind_box']);
 
+// The reason that the replay gives to an action the cost gate skipped (see docs/contracts.md): the
+// seat did not abstain, the cap of the night took the action.
+export const MUTED_REASON = 'budget_aborted';
+
 export function isFormat(key) {
   return typeof key === 'string' && FORMAT_KEYS.includes(key);
 }

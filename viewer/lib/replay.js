@@ -11,7 +11,7 @@
 // not know is kept as 'unknown', and an entry that cannot be read is dropped.
 
 import { isAwardKey } from './awards.js';
-import { isFormat } from './format.js';
+import { isFormat, MUTED_REASON } from './format.js';
 import { isCategory } from './highlights.js';
 import {
   asCoins,
@@ -300,10 +300,6 @@ function normalizeAction(a) {
     raw_value: asCoins(get(a, 'raw_value')),
   };
 }
-
-// The reason that the replay gives to an action the cost gate skipped (see docs/contracts.md): the
-// seat did not abstain, the cap of the night took the action.
-export const MUTED_REASON = 'budget_aborted';
 
 /**
  * The seats whose bid the cost gate skipped in a lot: they did not choose to stay out, the cap

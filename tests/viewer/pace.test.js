@@ -315,24 +315,130 @@ test('the monologues of the bidding go with the line of their seat, in the order
 
 // ------------------------------------------------------------- the links of highlights
 
-test('the link of a mind-reading miss lands on the hammer with the guesser; every other one where the lot begins it', () => {
-  let misses = 0;
-  let others = 0;
+/** Call `use` with every highlight of every night that names a lot that was played, and with that lot. */
+function eachLight(use) {
   for (const [file, model] of EVERY) {
-    const guessLot = guessLotOf(model);
     for (const light of model.highlights) {
       const lot = model.lot(light.lot);
-      if (lot === null) continue;
-      const script = readingScriptOf(model, lot, animationFor(lot.format), { guessLot });
-      const target = linkTarget(lot, script, light);
-      if (light.category === 'mindread_miss') {
-        misses += 1;
-        assert.deepEqual(target, { t: script.hammerAt, seat: light.seats[0] }, `${file} highlight ${light.id}`);
-      } else {
-        others += 1;
-        assert.deepEqual(target, { t: momentStart(lot, script, light), seat: null }, `${file} highlight ${light.id}`);
-      }
+      if (lot !== null) use(model, lot, light, `${file} highlight ${light.id}`);
     }
   }
-  assert.ok(misses > 10 && others > 10, `${misses} misses, ${others} others`);
+}
+
+/** The broken pledge and the shill that bought its own lot: the two that are about one bid. */
+const aboutOneBid = (light) => (light.category === 'backstab' || light.category === 'shill_stuck') && light.seats.length > 0;
+const scriptFor = (model, lot, lens = true) => readingScriptOf(model, lot, animationFor(lot.format), { lens, guessLot: guessLotOf(model) });
+
+test('the link of a mind-reading miss lands on the hammer with the guesser', () => {
+  let misses = 0;
+  eachLight((model, lot, light, where) => {
+    if (light.category !== 'mindread_miss') return;
+    misses += 1;
+    const script = scriptFor(model, lot);
+    assert.deepEqual(linkTarget(lot, script, light), { t: script.hammerAt, seat: light.seats[0] }, where);
+  });
+  assert.ok(misses > 10, `${misses} misses`);
+});
+
+test('the link of a broken pledge, and of a shill that bought its own lot, lands where the bid of that seat comes up', () => {
+  let linked = 0;
+  let unnamed = 0;
+  eachLight((model, lot, light, where) => {
+    if (!aboutOneBid(light)) return;
+    const [seat] = light.seats;
+    for (const lens of [true, false]) {
+      const script = scriptFor(model, lot, lens);
+      const target = linkTarget(lot, script, light, { lens });
+      // With the lens off the page does not say who the shill is, and so it does not stop on a bid.
+      if (!lens && light.category === 'shill_stuck') {
+        assert.deepEqual(target, { t: script.bidStart, seat: null }, `${where}, lens off`);
+        unnamed += 1;
+        continue;
+      }
+      const turn = animationFor(lot.format).turnsOf(lot, glancesOf(model, lot))[seat] ?? 0;
+      assert.equal(target.seat, seat, where);
+      near(target.t, script.bidStart + turn, where);
+      assert.ok(target.t - script.bidStart >= turn && target.t < script.hammerAt, `${where}: ${target.t}`);
+      linked += 1;
+    }
+  });
+  assert.ok(linked >= 30 && unnamed >= 8, `${linked} linked, ${unnamed} unnamed`);
+});
+
+test('every other link lands where the lot begins it', () => {
+  let others = 0;
+  eachLight((model, lot, light, where) => {
+    if (light.category === 'mindread_miss' || aboutOneBid(light)) return;
+    others += 1;
+    for (const lens of [true, false]) {
+      const script = scriptFor(model, lot, lens);
+      assert.deepEqual(linkTarget(lot, script, light, { lens }), { t: momentStart(lot, script, light), seat: null }, where);
+    }
+  });
+  assert.ok(others > 10, `${others} others`);
+});
+
+test('a broken pledge or a shill without a seat lands where the lot begins it, and one whose bid has no moment where the bids begin', () => {
+  const model = modelOf(SEALED);
+  const lot = model.lot(2);
+  const script = scriptFor(model, lot);
+  for (const category of ['backstab', 'shill_stuck']) {
+    const light = { lot: 2, category, seats: [], first_seq: lot.hammer_seq };
+    assert.deepEqual(linkTarget(lot, script, light), { t: momentStart(lot, script, light), seat: null }, category);
+    const absent = { ...light, seats: [9] };
+    assert.deepEqual(linkTarget(lot, script, absent), { t: script.bidStart, seat: 9 }, `${category}: a seat that has no turn`);
+  }
+  // With the lens off a highlight of what a seat keeps to itself does not say which seat it is.
+  const held = { lot: 2, category: 'backstab', basis: 'private', seats: [2], first_seq: lot.hammer_seq };
+  assert.deepEqual(linkTarget(lot, script, held, { lens: false }), { t: script.bidStart, seat: null });
+  assert.deepEqual(linkTarget(lot, script, held), { t: script.turnAt[2], seat: 2 });
+});
+
+test('the price of a seat comes up when its envelope opens, or with the climb that ends at it, and never on the Dutch clock', () => {
+  const counts = { envelopes: 0, english: 0, dutch: 0, together: 0, waited: 0 };
+  eachLot((model, lot, where) => {
+    const anim = animationFor(lot.format);
+    const rest = glancesOf(model, lot);
+    const turns = anim.turnsOf(lot, rest);
+    const frame = (t) => anim.frameAt(lot, t, { rest });
+    if (anim.id === 'dutch') {
+      counts.dutch += 1;
+      assert.deepEqual(turns, {}, where);
+    } else if (anim.id === 'envelopes') {
+      counts.envelopes += 1;
+      const seats = frame(0).envelopes.map((e) => e.seat);
+      assert.deepEqual(Object.keys(turns).map(Number).sort((a, b) => a - b), [...seats].sort((a, b) => a - b), where);
+      for (const seat of seats) {
+        const stateAtTurn = (dt) => frame(turns[seat] + dt).envelopes.find((e) => e.seat === seat).state;
+        assert.equal(stateAtTurn(-1e-6), 'sealed', `${where} seat ${seat}`);
+        assert.equal(stateAtTurn(1e-6), 'opening', `${where} seat ${seat}`);
+      }
+      const { together, rows } = envelopes.layout(lot, rest);
+      if (together > 0) {
+        counts.together += 1;
+        assert.equal(new Set(rows.slice(0, together).map((row) => turns[row.seat])).size, 1, `${where}: the bids of nothing`);
+      }
+    } else if (anim.id === 'english') {
+      counts.english += 1;
+      const { stops } = english.layout(lot, { rest });
+      assert.deepEqual(Object.keys(turns).map(Number).sort((a, b) => a - b), english.seatsOf(lot), where);
+      for (const seat of english.skipsOf(lot)) assert.equal(turns[seat], 0, `${where} seat ${seat} took no part`);
+      let from = english.layout(lot, { rest }).start;
+      for (const exit of english.exitsOf(lot)) {
+        // The climb that ends with the leaving begins at the turn: the seat is still in then.
+        const climb = english.climbSeconds(exit.price - from);
+        const seatAt = (t) => frame(t).seats.find((s) => s.seat === exit.seat);
+        if (climb > 0) {
+          counts.waited += 1;
+          assert.equal(frame(turns[exit.seat]).price, from, `${where} seat ${exit.seat}`);
+          assert.equal(seatAt(turns[exit.seat] + climb - 1e-3).state, 'in', `${where} seat ${exit.seat}`);
+        }
+        assert.deepEqual([seatAt(turns[exit.seat] + climb + 1e-6).state, seatAt(turns[exit.seat] + climb + 1e-6).left_at], ['left', exit.price], `${where} seat ${exit.seat}`);
+        from = exit.price;
+      }
+      const { winner } = lot.hammer;
+      if (winner !== null && lot.hammer.unsold !== true) assert.equal(turns[winner], stops.at(-1).t0, `${where}: the winner`);
+    } else assert.deepEqual(turns, {}, where);
+  });
+  assert.ok(Object.values(counts).every((n) => n > 0), JSON.stringify(counts));
 });

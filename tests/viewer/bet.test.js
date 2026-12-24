@@ -210,7 +210,7 @@ test('a lot whose end was dragged to is not asked about', () =>
 
 test('nor is the lot of a followed highlight, nor one that another part of the page has given away', () =>
   withPage(loaded(), async (page) => {
-    page.navigate(`#/n/${NIGHT}/moment/1`); // a line of lot 1
+    page.navigate(`#/n/${NIGHT}/moment/4`); // a line of lot 2
     assert.equal(phase(page), 'talk');
     let seen = phasesToTheStop(page);
     assert.ok(seen.has('bid') && !seen.has('bet'), [...seen].join());

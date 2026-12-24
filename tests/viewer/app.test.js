@@ -417,30 +417,38 @@ test('a file that is too large is refused without being read', () =>
 
 const clocksText = JSON.stringify(loadFixture(CLOCKS));
 
-test('the overlay appears with the hammer, and the glossary stays open from lot to lot and through the lens', () =>
+test('the overlay appears with the hammer, and the glossary that its button opened stays open from lot to lot and through the lens', () =>
   withPage({}, async (page) => {
     await page.chooseFile(file(clocksText));
     const stage = page.el('stage');
     const overlay = () => stage.querySelector('.overlay');
+    const shut = () => stage.querySelector('#glossary').hasAttribute('hidden');
     page.click('btn-play');
     assert.ok(overlay().classList.contains('is-pending'), 'not before the hammer');
     page.el('scrub').value = '1000';
     page.el('scrub').dispatch('input');
     assert.ok(!overlay().classList.contains('is-pending'));
     assert.ok(stage.querySelector('.eng-chip.is-won'), 'the English lot ends on its winner');
+    // What a term opened stays through the lens, and goes with its lot.
     stage.querySelector('button.term[data-term="regret"]').dispatch('click');
-    assert.ok(!stage.querySelector('#glossary').hasAttribute('hidden'));
+    assert.ok(!shut());
+    page.click('lens');
+    assert.ok(!shut(), 'the same lot with the other side of the lens');
+    page.click('lens');
     page.click('btn-next');
     assert.equal(page.currentLot(), '2');
     assert.ok(stage.querySelector('.dut-cells'), 'the Dutch lot has its clock');
-    assert.ok(!stage.querySelector('#glossary').hasAttribute('hidden'), 'still open on the next lot');
-    assert.deepEqual(stage.querySelectorAll('.gloss-item.is-focus').map((e) => e.getAttribute('data-term')), ['regret']);
-    page.click('lens');
-    assert.ok(!stage.querySelector('#glossary').hasAttribute('hidden'), 'and when the lens is switched');
+    assert.ok(shut(), 'another lot shuts it');
+    // What the button opened goes along.
     stage.querySelector('.gloss-toggle').dispatch('click');
-    assert.ok(stage.querySelector('#glossary').hasAttribute('hidden'));
     page.click('btn-prev');
-    assert.ok(stage.querySelector('#glossary').hasAttribute('hidden'), 'closed stays closed');
+    assert.ok(!shut(), 'still open on the other lot');
+    page.click('lens');
+    assert.ok(!shut(), 'and when the lens is switched');
+    stage.querySelector('.gloss-toggle').dispatch('click');
+    assert.ok(shut());
+    page.click('btn-next');
+    assert.ok(shut(), 'closed stays closed');
   }));
 
 test('both clocks play from the first beat to the last, one lot into the next, with a single frame in flight', () =>
